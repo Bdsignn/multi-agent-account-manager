@@ -1,0 +1,33 @@
+name: Publish Multi Muse Android 0.9.9
+on:
+  push:
+    branches: [android-downloads-0.9.9]
+    paths: [.github/workflows/publish-android-0.9.9.yml]
+permissions: {}
+jobs:
+  publish:
+    if: github.repository == 'Bdsignn/multi-agent-account-manager' && github.ref == 'refs/heads/android-downloads-0.9.9'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout verified release parts
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Assemble and verify exact signed APK
+        shell: bash
+        run: |
+          cat android-release/Multi-Muse-0.9.9-Android-arm64.apk.part-* > 'Multi-Muse-0.9.9-Android-arm64.apk'
+          echo '5e177a76306cecf33d67baad227400680e11ae6b541d2a8524d488a3049c68a7  Multi-Muse-0.9.9-Android-arm64.apk' | sha256sum -c -
+          sha256sum -c android-release/SHA256SUMS.txt
+      - name: Create user-approved public Android release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          gh release create 'android-v0.9.9' 'Multi-Muse-0.9.9-Android-arm64.apk' android-release/SHA256SUMS.txt android-release/latest.json \
+            --repo 'Bdsignn/multi-agent-account-manager' --target 'e3261d81fdbe211d0987f73069ceca1e6881effe' --latest \
+            --title 'Multi Muse 0.9.9 — Original Connect UI and OAuth Popup Repair' \
+            --notes 'Restore original Muse website Connect buttons. Remove toolbar Connect and restart dialog. Scoped same-profile GitHub and recognized non-Google OAuth popups; real browser for Google; preserve pending popup until return and guarded delayed recheck. 155 policy checks, 11 JS tests, Android build and APK signature verified. Actual Muse/Google/GitHub consent requires real account testing. A logged-out phone browser may require the same Muse account login; browser cookies are never copied. Same app ID and signing certificate.'

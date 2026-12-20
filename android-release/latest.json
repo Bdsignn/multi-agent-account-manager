@@ -1,0 +1,13 @@
+{
+  "version": "0.9.9",
+  "notes": "Restore original Muse website Connect buttons. Remove toolbar Connect and restart dialog. Scoped same-profile GitHub and recognized non-Google OAuth popups; real browser for Google; preserve pending popup until return and guarded delayed recheck. 155 policy checks, 11 JS tests, Android build and APK signature verified. Actual Muse/Google/GitHub consent requires real account testing. A logged-out phone browser may require the same Muse account login; browser cookies are never copied. Same app ID and signing certificate.",
+  "release_page_url": "https://github.com/Bdsignn/multi-agent-account-manager/releases/tag/android-v0.9.9",
+  "platforms": {
+    "android": {
+      "url": "https://github.com/Bdsignn/multi-agent-account-manager/releases/download/android-v0.9.9/Multi-Muse-0.9.9-Android-arm64.apk",
+      "sha256": "5e177a76306cecf33d67baad227400680e11ae6b541d2a8524d488a3049c68a7",
+      "filename": "Multi-Muse-0.9.9-Android-arm64.apk",
+      "size": 22690983
+    }
+  }
+}
