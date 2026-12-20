@@ -139,6 +139,33 @@ internal object ConnectorOAuth {
         return groupFor(uri.host)
     }
 
+    /** Browser-owned connection: start at the administrator's real first-party page,
+     * not at an OAuth URL generated in another cookie jar. Never export query/fragment
+     * data, cross origins, or navigate to a callback. The user authorizes there.
+     */
+    fun browserOwnedPage(entry: String, source: String?): String? {
+        val base = httpsUrl(entry) ?: return null
+        if (isGoogle(entry) || isCallback(entry) || hasAuthorizationParameters(entry) ||
+            base.rawQuery != null || base.rawFragment != null) return null
+        val page = httpsUrl(source) ?: return base.toASCIIString()
+        if (!page.host.equals(base.host, true) || isCallback(source) || isAuthorization(source) ||
+            isLoginPage(source) || hasAuthorizationParameters(source) || page.rawQuery != null ||
+            page.rawFragment != null) return base.toASCIIString()
+        // Use only a normal same-origin navigation. Do not replay a handoff/link shim.
+        return page.toASCIIString()
+    }
+
+    /** GitHub manual connector flows may open an official token settings page rather than
+     * an OAuth authorize URL. Only this narrow path is eligible; no token value is read.
+     */
+    fun isGitHubTokenSettings(raw: String?): Boolean {
+        val uri = httpsUrl(raw) ?: return false
+        if (uri.host != "github.com" || uri.rawFragment != null || hasAuthorizationParameters(raw)) return false
+        val path = uri.path.orEmpty().trimEnd('/')
+        return path == "/settings/tokens" || path == "/settings/tokens/new" ||
+            path == "/settings/personal-access-tokens" || path == "/settings/personal-access-tokens/new"
+    }
+
     fun isLoginPage(raw: String?): Boolean {
         val path = httpsUrl(raw)?.path.orEmpty().lowercase(Locale.ROOT)
         return path.split('/').any { it in setOf("login", "signin", "sign-in", "sign_in", "register", "signup") }

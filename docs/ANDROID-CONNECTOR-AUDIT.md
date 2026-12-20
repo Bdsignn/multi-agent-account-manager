@@ -65,3 +65,57 @@ Regression confirmed from two device recordings: at 0:14 in the old recording th
 - Google policy: https://developers.google.com/identity/protocols/oauth2/policies ; verified HTTPS Auth Tab callback requirements: https://developer.android.com/reference/androidx/browser/auth/AuthTabIntent ; GitHub web OAuth: https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps .
 
 A real signed-in phone test remains required for Google Drive, GitHub and all production connectors. This audit verifies the client routes, not a successful human login or remote service grant.
+
+## v0.9.10 — browser-owned connection, real popup forms, exact-account refresh
+
+Evidence reviewed on 2026-12-21: in the 72-second phone recording the Google permission
+screen is reached at 0:16; at 0:20 the browser has redirected to a signed-out Muse
+first-party page. At 1:08–1:10 a fresh Muse chat query checks connection state and
+reports Drive is not connected. The recording does not show a completed website
+grant. The user separately confirmed the official Chrome flow works, but the app
+still does not detect the connection. Thus a Google permission screen or a return
+from the browser must not be considered a successful Muse connector.
+
+The underlying source still reports version 0.9.6, commit
+`9cd065a78c126c54e4e81cc088e701eed14d4734`. Upstream
+[issue #86](https://github.com/ldjx7/multi-agent-account-manager/issues/86)
+independently documents the Android GitHub token-entry window failing to open.
+A possible client-side cause is independently confirmed in code: an about:blank
+child populated by window.opener remains invisible because normal URL commit
+visibility is skipped. A bounded, boolean-only probe now reveals a real interactive
+same-origin form after checking the original opener and account profile.
+The probe does not inspect input values, capture tokens, or treat an empty window
+as successful. The official GitHub token settings link can open in the user's
+browser while keeping an existing visible form alive.
+
+- Authenticated connector routes requiring a real browser now navigate to the current
+  normal first-party page (or the configured HTTPS entry) in the full browser. No
+  WebView-issued OAuth transaction, query/fragment, callback, or session credential
+  is transferred. The browser must own the official site's Connect operation from
+  beginning to end. If necessary, tap that existing Connect control in the website;
+  the app adds no toolbar, restart dialog, or fake status. The browser must be
+  signed into the same exact Muse account/agent. It cannot automatically inherit the
+  app-only proxy, location or isolated WebView cookies.
+- When the browser visit returns to the same account view, request fresh first-party
+  state immediately, rather than after a task that can be canceled by the next touch.
+  The existing Refresh button bypasses normal cache and does not target an invisible
+  abandoned popup. A genuine visible popup closure also requests a guarded site recheck.
+  No reload of a callback or different account.
+- Existing native account-login flow and per-account isolation remain. Redacted log
+  events under the tag `MuseConnector` report only routing and refresh outcomes,
+  not URLs, identities, request parameters, form values, cookies or tokens.
+
+Acceptance device test: (1) open the same Muse account in Multi Muse and the
+actual Chrome browser; (2) use the original Connect button in Multi Muse, finish the
+official website's Connect flow in Chrome, verify the connector in Muse Settings,
+then return to the same account in Multi Muse and verify Settings reflects Connected;
+(3) ask Muse to list one non-sensitive test file, not simply inspect an old chat card;
+(4) repeat GitHub and other services, including cancel, account switch, and denied
+permission. If the official Chrome Settings shows Connected while a fresh APK
+Settings page still shows disconnected for that exact account/agent, the cause
+requires further real-device/provider-side investigation. Do not infer success from
+the browser activity lifecycle, an old message, or the receipt of a Google consent.
+No production OAuth credentials, session exports, or private callback APIs are
+needed or requested. The Google policy and true browser isolation are documented at
+https://developers.google.com/identity/protocols/oauth2/policies and
+https://developer.chrome.com/docs/android/custom-tabs.

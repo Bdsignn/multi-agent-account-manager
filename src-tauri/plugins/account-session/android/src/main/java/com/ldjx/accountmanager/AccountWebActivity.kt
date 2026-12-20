@@ -1376,11 +1376,16 @@ class AccountWebActivity : AppCompatActivity() {
             textSize = 13f
             isAllCaps = false
             setOnClickListener {
-                val target = popupWebView ?: mainWebView
-                if (target != null) {
-                    if (target.url.isNullOrBlank()) {
-                        currentSpec?.let { target.loadUrl(it.entryUrl) }
-                    } else {
+                val spec = currentSpec
+                val target = popupWebView?.takeIf { popupInputEnabled && popupOverlayRoot.visibility == View.VISIBLE }
+                    ?: mainWebView
+                if (target != null && spec != null) {
+                    if (target === mainWebView && !connectorReturn.isPending()) {
+                        if (popupWebView != null) destroyPopupWebView()
+                        if (target.url.isNullOrBlank() && ownsMainView(target, spec) && isTrustedAccountUrl(spec.entryUrl, spec)) {
+                            target.loadUrl(spec.entryUrl)
+                        } else refreshTrustedMain(spec, target)
+                    } else if (target === popupWebView && !ConnectorOAuth.isCallback(target.url)) {
                         target.reload()
                     }
                 }
@@ -2191,6 +2196,43 @@ class AccountWebActivity : AppCompatActivity() {
         }
         transport.webView = popup
         resultMsg.sendToTarget()
+        // A manual connector (including token-entry forms) can use window.open("")
+        // and populate its same-origin about:blank document without any URL navigation.
+        // Only show actual interactive content from the verified opener, not a blank or
+        // third-party page. The probe returns a boolean; it never reads input values.
+        val openerOrigin = ConnectorOAuth.httpsUrl(popupSourceUrl)?.let { "https://${it.host}" }
+        if (openerOrigin != null) {
+            val quotedOrigin = JSONObject.quote(openerOrigin)
+            val probe = """(function(){try{return !!(window.opener && !window.opener.closed &&
+                window.opener.location.origin === $quotedOrigin && document.body &&
+                document.querySelector('input:not([type=hidden]),textarea,select,button,[role=dialog],[contenteditable=true]'));}catch(e){return false;}})()"""
+            val poll = object : Runnable {
+                private var attempts = 0
+                override fun run() {
+                    if (popup !== popupWebView || currentSpec !== spec || !ownsMainView(mainWebView ?: return, spec) ||
+                        connectorReturn.isPending() || popupInputEnabled || attempts++ >= 36) return
+                    val url = popup.url
+                    if (url.isNullOrBlank() || url == "about:blank") {
+                        popup.evaluateJavascript(probe) { raw ->
+                            if (popup !== popupWebView || currentSpec !== spec || connectorReturn.isPending() ||
+                                popupInputEnabled || (!popup.url.isNullOrBlank() && popup.url != "about:blank")) return@evaluateJavascript
+                            if (raw == "true" && trustedPopupSource(popupSourceUrl, spec) &&
+                                (if (supportsMultiProfile()) runCatching { WebViewCompat.getProfile(popup).name }.getOrDefault("") == spec.uuid
+                                 else LegacyCookieVault.activeUuid(applicationContext) == spec.uuid)) {
+                                popupDomainLabel.text = AccountSessionLanguage.text("认证域名 · ${Uri.parse(openerOrigin).host}", "Sign-in domain · ${Uri.parse(openerOrigin).host}")
+                                popupOverlayRoot.visibility = View.VISIBLE
+                                popup.visibility = View.VISIBLE
+                                popup.isFocusable = true
+                                popup.isFocusableInTouchMode = true
+                                popupInputEnabled = true
+                                android.util.Log.i("MuseConnector", "same-origin-form-visible")
+                            } else uiHandler.postDelayed(this, 500L)
+                        }
+                    } else uiHandler.postDelayed(this, 500L)
+                }
+            }
+            uiHandler.postDelayed(poll, 350L)
+        }
         // An empty window can otherwise block every subsequent Connect tap.
         uiHandler.postDelayed({
             if (popup === popupWebView && popupOverlayRoot.visibility != View.VISIBLE &&
@@ -2380,7 +2422,7 @@ class AccountWebActivity : AppCompatActivity() {
     // closing a popup alone never reports a successful connection.
     private fun completePopupVisit() {
         val source = popupSourceUrl
-        val callbackSeen = popupSawCallback
+        val callbackSeen = popupSawCallback || popupInputEnabled
         val spec = currentSpec
         destroyPopupWebView()
         mainWebView?.requestFocus()
@@ -2683,6 +2725,17 @@ class AccountWebActivity : AppCompatActivity() {
             BrowserLocation.detach(view)
             return false
         }
+        if (!allowed && isPopup && sourceTrusted && request.method == "GET" && ConnectorOAuth.isGitHubTokenSettings(raw)) {
+            // If an actual Muse form is already visible, keep it alive while GitHub's
+            // official settings page is opened separately. Don't read/replay token data.
+            if (popupInputEnabled && request.hasGesture()) {
+                val target = ConnectorOAuth.httpsUrl(raw) ?: return true
+                if (!launchConnectorInBrowser("https://github.com${target.path}")) {
+                    showConnectorMessage(connectorText("Browser tidak dapat dibuka. Coba lagi.", "Could not open browser. Retry.", "无法打开浏览器，请重试。"))
+                }
+            } else if (sourceMain != null) startConnectorBrowser(spec, raw, sourceMain, true)
+            return true
+        }
         if (ConnectorOAuth.isGoogle(raw) || (!allowed && ConnectorOAuth.isAuthorization(raw))) {
             val nativeLogin = spec.providerId in setOf("cue", "hark") && !mainAuthObserved &&
                 (ConnectorOAuth.isLoginPage(sourceMain) || sourceMain == spec.entryUrl) &&
@@ -2693,9 +2746,9 @@ class AccountWebActivity : AppCompatActivity() {
                     "Google OAuth requires a trusted browser.", raw)
             } else if (sourceTrusted && request.method == "GET" && ConnectorOAuth.safeAuthorization(raw, redirectCheck) &&
                 (isPopup || request.hasGesture() || request.isRedirect)) {
-                // The genuine initial URL is directed to the user's system browser, unchanged.
-                // Don't load Google's page in WebView, close its opener prematurely, forward
-                // cookies, or intercept/replay the provider's eventual callback.
+                // The system browser must own authenticated connector initiation and completion.
+                // Initial login (not a connector) can still use its verified authorization URL.
+                // Never load Google in WebView or forward cookies/callbacks.
                 startConnectorBrowser(spec, raw, sourceMain, isPopup)
             } else {
                 if (isPopup) destroyPopupWebView()
@@ -2736,7 +2789,18 @@ class AccountWebActivity : AppCompatActivity() {
         val main = mainWebView ?: return
         if (!ownsMainView(main, spec) || !mainInputEnabled || isFinishing || isDestroyed ||
             connectorReturn.isPending() || source == null || !isTrustedAccountUrl(source, spec) ||
-            !ConnectorOAuth.safeAuthorization(raw) { trustedConnectorRedirect(it, spec) }) return
+            !(ConnectorOAuth.safeAuthorization(raw) { trustedConnectorRedirect(it, spec) } ||
+                (isPopup && ConnectorOAuth.isGitHubTokenSettings(raw)))) return
+        // A WebView-generated OAuth request followed by a logged-out Muse page in Chrome
+        // leaves the first-party session unverified there. Browser must start at the first party.
+        // Keep the same workflow for every authenticated web connector that needs a real browser.
+        val browserOwned = mainAuthObserved || (spec.providerId.equals("muse", true) && isPopup)
+        val destination = if (browserOwned) ConnectorOAuth.browserOwnedPage(spec.entryUrl, source) else raw
+        if (destination == null) {
+            if (isPopup) destroyPopupWebView()
+            showConnectorMessage(connectorText("Halaman resmi tidak dapat dibuka.", "Unable to open the official page.", "无法打开官方网站。"))
+            return
+        }
         connectorReturnTask?.let(uiHandler::removeCallbacks)
         connectorReturnTask = null
         val generation = activeSessionGeneration.get()
@@ -2747,12 +2811,28 @@ class AccountWebActivity : AppCompatActivity() {
             popupInputEnabled = false
             popupOverlayRoot.visibility = View.GONE
         }
-        if (!launchConnectorTab(raw)) {
+        android.util.Log.i("MuseConnector", if (browserOwned) "first-party-browser-start" else "provider-login-browser-start")
+        if (!(if (browserOwned) launchConnectorInBrowser(destination) else launchConnectorTab(destination))) {
             connectorReturn.clear()
             if (isPopup) destroyPopupWebView()
             showConnectorMessage(connectorText("Browser tidak dapat dibuka. Coba lagi.",
                 "Could not open browser. Retry.", "无法打开浏览器，请重试。"))
         }
+    }
+
+    private fun launchConnectorInBrowser(raw: String): Boolean {
+        val target = ConnectorOAuth.httpsUrl(raw) ?: return false
+        val probe = Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com/"))
+            .addCategory(Intent.CATEGORY_BROWSABLE)
+        val pkg = runCatching { CustomTabsClient.getPackageName(this, null) }.getOrNull()
+            ?: packageManager.resolveActivity(probe, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
+        if (pkg.isNullOrBlank() || pkg == packageName || pkg == "android") return false
+        // Full browser tab, not a minimizable Custom Tab: the browser owns the first-party
+        // login, OAuth popup/opener, consent and callback in its own session.
+        return runCatching {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(target.toASCIIString()))
+                .addCategory(Intent.CATEGORY_BROWSABLE).setPackage(pkg))
+        }.isSuccess
     }
 
     private fun launchConnectorTab(raw: String): Boolean {
@@ -2786,11 +2866,13 @@ class AccountWebActivity : AppCompatActivity() {
             if (wasPending && !connectorReturn.isPending()) destroyPopupWebView()
             return
         }
-        // Returning is not evidence of approval. Allow native opener/callback polling to run
-        // first, close only the pending child, then re-read the current first-party page.
+        // Returning is not evidence of approval. The browser has its own authentic
+        // first-party session; discard the abandoned child and request fresh site state
+        // immediately on the same account, before a new tap can cancel the recheck.
         destroyPopupWebView()
         main.requestFocus()
-        scheduleConnectorRecheck(spec, source)
+        val requested = main.url == source && refreshTrustedMain(spec, main)
+        android.util.Log.i("MuseConnector", if (requested) "browser-return-refresh-requested" else "browser-return-page-changed")
     }
 
     private fun flushProfileCookies(spec: AndroidAccountSessionSpec, main: WebView?) {
@@ -2800,6 +2882,22 @@ class AccountWebActivity : AppCompatActivity() {
                 else android.webkit.CookieManager.getInstance()
             cookies.flush()
         }
+    }
+
+    private fun refreshTrustedMain(spec: AndroidAccountSessionSpec, main: WebView): Boolean {
+        val current = main.url
+        if (!ownsMainView(main, spec) || !mainInputEnabled || connectorReturn.isPending() ||
+            !isTrustedAccountUrl(current, spec) || ConnectorOAuth.isCallback(current)) return false
+        flushProfileCookies(spec, main)
+        snapshotLegacyVaultIfNeeded(spec, current)
+        main.settings.cacheMode = WebSettings.LOAD_NO_CACHE
+        main.reload()
+        val generation = activeSessionGeneration.get()
+        uiHandler.postDelayed({
+            if (ownsMainView(main, spec) && activeSessionGeneration.get() == generation &&
+                main.settings.cacheMode == WebSettings.LOAD_NO_CACHE) main.settings.cacheMode = WebSettings.LOAD_DEFAULT
+        }, 15000L)
+        return true
     }
 
     private fun scheduleConnectorRecheck(spec: AndroidAccountSessionSpec, source: String) {
@@ -2814,14 +2912,7 @@ class AccountWebActivity : AppCompatActivity() {
             val current = main.url
             // Never reload a callback, a different page, a new account, or after a new tap.
             if (current == source && isTrustedAccountUrl(current, spec) && !ConnectorOAuth.isCallback(current)) {
-                flushProfileCookies(spec, main)
-                snapshotLegacyVaultIfNeeded(spec, current)
-                main.settings.cacheMode = WebSettings.LOAD_NO_CACHE
-                main.reload()
-                uiHandler.postDelayed({
-                    if (ownsMainView(main, spec) && main.settings.cacheMode == WebSettings.LOAD_NO_CACHE)
-                        main.settings.cacheMode = WebSettings.LOAD_DEFAULT
-                }, 15000L)
+                refreshTrustedMain(spec, main)
             }
         }
         connectorReturnTask = task
