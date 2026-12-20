@@ -41,10 +41,16 @@ pub(crate) async fn on_open(view: &Webview) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub(crate) async fn browser_location(webview: Webview) -> Result<Option<Location>, String> {
+pub(crate) async fn browser_location(app: AppHandle, webview: Webview) -> Result<Option<Location>, String> {
   manager_only(&webview)?;
-  #[cfg(any(windows, target_os = "android"))]
-  { Ok(ACTIVE.lock().await.clone()) }
+  #[cfg(target_os = "android")]
+  {
+    let value = crate::platform::mobile::get_browser_point(&app).await?;
+    if value.get("country").is_none() { return Ok(None); }
+    serde_json::from_value(value).map(Some).map_err(|e| e.to_string())
+  }
+  #[cfg(windows)]
+  { let _ = app; Ok(ACTIVE.lock().await.clone()) }
   #[cfg(not(any(windows, target_os = "android")))]
   { Ok(None) }
 }
@@ -69,7 +75,7 @@ pub(crate) async fn set_browser_location(
     let mut current = ACTIVE.lock().await;
     #[cfg(target_os = "android")]
     {
-      let point = location.as_ref().map(|p| (p.latitude, p.longitude));
+      let point = location.as_ref().map(|p| (p.country.as_str(), p.latitude, p.longitude));
       let count = crate::platform::mobile::set_browser_point(&app, point).await?;
       *current = location;
       Ok(count)

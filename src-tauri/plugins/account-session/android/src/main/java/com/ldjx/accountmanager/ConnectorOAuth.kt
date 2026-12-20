@@ -13,6 +13,14 @@ internal object ConnectorOAuth {
         }
     }
 
+    // Start a fresh transaction in the browser. Never hand off WebView-generated state,
+    // PKCE data, query parameters, fragments or one-use callback URLs.
+    fun freshEntry(raw: String?): String? {
+        val uri = httpsUrl(raw) ?: return null
+        if (isAuthorization(raw) || isCallback(raw)) return null
+        return URI("https", null, uri.host, -1, "/", null, null).toASCIIString()
+    }
+
     fun hostMatches(host: String?, domain: String): Boolean {
         val clean = host?.lowercase(Locale.ROOT) ?: return false
         val base = domain.lowercase(Locale.ROOT)

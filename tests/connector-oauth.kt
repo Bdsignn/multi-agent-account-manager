@@ -43,6 +43,11 @@ fun main() {
     expect(ConnectorOAuth.isLoginPage("https://cue.im/login?from=desktop"), "Preserve native account login")
     expect(!ConnectorOAuth.isLoginPage(source), "Connector settings are not native account login")
 
+    expect(ConnectorOAuth.freshEntry("https://muse.ai/settings?state=secret#temporary") == "https://muse.ai/", "Restart without OAuth state, query or fragment")
+    expect(ConnectorOAuth.freshEntry("https://muse.ai/connectors/callback?code=test&state=test") == null, "Never replay callback as entry")
+    expect(ConnectorOAuth.freshEntry("https://accounts.google.com/o/oauth2/auth") == null, "Do not open Google entry")
+    expect(ConnectorOAuth.freshEntry("http://muse.ai/") == null, "Reject insecure account entry")
+    expect(ConnectorOAuth.freshEntry("https://user:pass@muse.ai/") == null, "No userinfo in external entry")
     val pending = ConnectorReturnState()
     pending.begin(1, source, 100)
     expect(pending.consume(1, 101) == null, "No refresh before leaving app")

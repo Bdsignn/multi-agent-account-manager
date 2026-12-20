@@ -9,8 +9,8 @@ function setup(allow=true, protocol="https:") {
   const geo = Object.create(native);
   let prompts=0;
   const context=vm.createContext({
-    navigator:{geolocation:geo,language:"id"},location:{protocol,origin:protocol+"//test.example"},
-    document:{},confirm:()=>{prompts++;return allow;},setTimeout
+    navigator:{geolocation:geo,language:"id",permissions:{query:async d=>({state:"native-"+d.name})}},location:{protocol,origin:protocol+"//test.example"},
+    document:{},EventTarget,Event,confirm:()=>{prompts++;return allow;},setTimeout
   });
   vm.runInContext("window=this; window.top=window",context);
   return {
@@ -53,4 +53,26 @@ test("Android location is not shared after a refusal or on insecure or embedded 
   frame.context.top={};
   frame.apply([0,0]);
   assert.equal(frame.geo.getCurrentPosition,frame.native.getCurrentPosition);
+});
+
+test("Geolocation permissions track consent and other permissions are untouched",async()=>{
+  const s=setup();
+  const permissions=s.context.navigator.permissions;
+  const original=permissions.query;
+  s.apply([7,8]);
+  const status=await permissions.query({name:"geolocation"});
+  assert.equal(status.state,"prompt");
+  assert.equal((await permissions.query({name:"camera"})).state,"native-camera");
+  let changes=0;
+  status.addEventListener("change",()=>changes++);
+  await new Promise((resolve,reject)=>s.geo.getCurrentPosition(resolve,reject));
+  assert.equal(status.state,"granted");
+  assert.equal(changes,1);
+  s.reset();
+  assert.equal(permissions.query,original);
+  const denied=setup(false);
+  denied.apply([7,8]);
+  const refusal=await denied.context.navigator.permissions.query({name:"geolocation"});
+  await new Promise((resolve,reject)=>denied.geo.getCurrentPosition(reject,resolve));
+  assert.equal(refusal.state,"denied");
 });

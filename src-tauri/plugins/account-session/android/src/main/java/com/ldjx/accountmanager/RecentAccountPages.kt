@@ -66,7 +66,7 @@ internal object RecentAccountPages : ComponentCallbacks2 {
         trim(MAX_ACCOUNT_PAGES - 1)
         if (view == null) return null
         if (spec.isColdStart || !isReusable(view, spec)) {
-            view.destroy()
+            BrowserLocation.detach(view); view.destroy()
             return null
         }
         return view
@@ -75,11 +75,11 @@ internal object RecentAccountPages : ComponentCallbacks2 {
     fun park(view: WebView, spec: AndroidAccountSessionSpec) {
         if (!canRetain(view.context)) {
             trim(0)
-            view.destroy()
+            BrowserLocation.detach(view); view.destroy()
             return
         }
         if (!isReusable(view, spec)) {
-            view.destroy()
+            BrowserLocation.detach(view); view.destroy()
             return
         }
         view.webViewClient = parkedClient
@@ -90,13 +90,13 @@ internal object RecentAccountPages : ComponentCallbacks2 {
         val context = view.context as MutableContextWrapper
         context.baseContext = context.applicationContext
         val key = spec.providerId to spec.uuid
-        pages.remove(key)?.view?.destroy()
+        pages.remove(key)?.view?.let { BrowserLocation.detach(it); it.destroy() }
         pages[key] = Entry(view, SystemClock.elapsedRealtime() + IDLE_TIMEOUT_MS)
         trim(MAX_ACCOUNT_PAGES)
     }
 
     fun discardProfile(uuid: String) {
-        pages.keys.filter { it.second == uuid }.forEach { pages.remove(it)?.view?.destroy() }
+        pages.keys.filter { it.second == uuid }.forEach { pages.remove(it)?.view?.let { v -> BrowserLocation.detach(v); v.destroy() } }
     }
 
     fun discardAll() = trim(0)
@@ -104,7 +104,7 @@ internal object RecentAccountPages : ComponentCallbacks2 {
     private fun discardView(view: WebView) {
         val key = pages.entries.firstOrNull { it.value.view === view }?.key ?: return
         pages.remove(key)
-        view.destroy()
+        BrowserLocation.detach(view); view.destroy()
     }
 
     private fun trim(limit: Int) {
@@ -117,7 +117,7 @@ internal object RecentAccountPages : ComponentCallbacks2 {
                 return
             }
             pages.remove(first.key)
-            first.value.view.destroy()
+            BrowserLocation.detach(first.value.view); first.value.view.destroy()
         }
     }
 

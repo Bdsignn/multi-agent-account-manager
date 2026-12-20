@@ -1386,6 +1386,28 @@ class AccountWebActivity : AppCompatActivity() {
         topBar.addView(backBtn)
         topBar.addView(headerTitleView)
         topBar.addView(refreshBtn)
+        topBar.addView(Button(this).apply {
+            text = "⋮"
+            textSize = 19f
+            minimumWidth = dp(40)
+            minWidth = dp(40)
+            setPadding(dp(5), 0, dp(5), 0)
+            contentDescription = connectorText("Opsi browser", "Browser options", "浏览器选项")
+            setOnClickListener {
+                val spec = currentSpec ?: return@setOnClickListener
+                val source = mainWebView?.url ?: return@setOnClickListener
+                if (!mainInputEnabled || popupWebView != null) return@setOnClickListener
+                AlertDialog.Builder(this@AccountWebActivity)
+                    .setTitle(connectorText("Opsi browser", "Browser options", "浏览器选项"))
+                    .setItems(arrayOf(
+                        connectorText("Hubungkan di browser HP", "Connect in phone browser", "在手机浏览器连接"),
+                        connectorText("Uji lokasi browser", "Test browser location", "测试浏览器位置"),
+                    )) { _, which ->
+                        if (which == 0) offerConnectorBrowser(spec, spec.entryUrl, source, false, true)
+                        else testBrowserLocation(spec)
+                    }.show()
+            }
+        })
 
         val contentFrame = FrameLayout(this).apply {
             layoutParams = LinearLayout.LayoutParams(
@@ -1669,8 +1691,10 @@ class AccountWebActivity : AppCompatActivity() {
                         view.stopLoading()
                         mainLoadFailed = true
                         committedAuthority = null
-                        showConnectorMessage(connectorText("Buka koneksi Google dari browser tepercaya.", "Open Google authorization in a trusted browser.", "请在可信浏览器完成 Google 授权。"))
-                        lastTrustedMainUrl?.takeIf { it != url }?.let { view.loadUrl(it) }
+                        lastTrustedMainUrl?.takeIf { it != url }?.let {
+                            view.loadUrl(it)
+                            offerConnectorBrowser(spec, spec.entryUrl, it, isPopup = false, authorization = true)
+                        }
                         return
                     }
                     BrowserLocation.onPage(view)
@@ -1731,6 +1755,7 @@ class AccountWebActivity : AppCompatActivity() {
                         return
                     }
 
+                    BrowserLocation.onPage(view)
                     committedAuthority = if (mainLoadFailed) null else uri.encodedAuthority
                     if (!mainLoadFailed && !ConnectorOAuth.isCallback(url)) lastTrustedMainUrl = url
                     AccountSessionCoordinator.emitPageCommitVisible(spec, url)
@@ -1739,6 +1764,7 @@ class AccountWebActivity : AppCompatActivity() {
                 override fun onPageFinished(view: WebView, url: String?) {
                     if (!ownsMainView(view, spec)) return
                     BrowserLocation.onPage(view)
+                    if (view.settings.cacheMode == WebSettings.LOAD_NO_CACHE) view.settings.cacheMode = WebSettings.LOAD_DEFAULT
                     view.evaluateJavascript(BLOB_DOWNLOAD_INIT_SCRIPT, null)
                     snapshotLegacyVaultIfNeeded(spec, url)
                     spec.desktopBridgeScript?.takeIf { it.isNotBlank() }?.let { bridgeJs ->
@@ -1771,6 +1797,22 @@ class AccountWebActivity : AppCompatActivity() {
             }
 
             created.webChromeClient = object : WebChromeClient() {
+                override fun onJsConfirm(view: WebView, url: String, message: String, result: android.webkit.JsResult): Boolean {
+                    if (isFinishing || isDestroyed || (view !== mainWebView && view !== popupWebView)) {
+                        result.cancel()
+                        return true
+                    }
+                    val host = ConnectorOAuth.httpsUrl(url)?.host ?: ""
+                    AlertDialog.Builder(this@AccountWebActivity)
+                        .setTitle(host)
+                        .setMessage(message)
+                        .setPositiveButton(android.R.string.ok) { _, _ -> result.confirm() }
+                        .setNegativeButton(android.R.string.cancel) { _, _ -> result.cancel() }
+                        .setOnCancelListener { result.cancel() }
+                        .show()
+                    return true
+                }
+
                 override fun onCreateWindow(
                     view: WebView,
                     isDialog: Boolean,
@@ -1894,7 +1936,7 @@ class AccountWebActivity : AppCompatActivity() {
         } catch (t: Throwable) {
             mainWebView = null
             mainWebContainer.removeAllViews()
-            runCatching { wv?.destroy() }
+            runCatching { wv?.let { BrowserLocation.detach(it); it.destroy() } }
             val detail = t.message ?: t.javaClass.simpleName
             AccountSessionCoordinator.emitSessionFailed(
                 spec.switchSeq,
@@ -2032,6 +2074,7 @@ class AccountWebActivity : AppCompatActivity() {
                     offerConnectorBrowser(spec, spec.entryUrl, mainWebView?.url, isPopup = true, authorization = true)
                     return
                 }
+                BrowserLocation.onPage(view)
                 if (ConnectorOAuth.isCallback(url) && url != null &&
                     AccountSessionCoordinator.hostMatchesAllowed(Uri.parse(url), spec.allowedHosts)) {
                     popupSawCallback = true
@@ -2060,6 +2103,7 @@ class AccountWebActivity : AppCompatActivity() {
                     destroyPopupWebView()
                     return
                 }
+                BrowserLocation.onPage(view)
                 if (ConnectorOAuth.isCallback(url)) popupSawCallback = true
                 val host = uri.host ?: ""
                 popupDomainLabel.text = AccountSessionLanguage.text("认证域名 · $host", "Sign-in domain · $host")
@@ -2077,6 +2121,22 @@ class AccountWebActivity : AppCompatActivity() {
         }
 
         popup.webChromeClient = object : WebChromeClient() {
+                override fun onJsConfirm(view: WebView, url: String, message: String, result: android.webkit.JsResult): Boolean {
+                    if (isFinishing || isDestroyed || (view !== mainWebView && view !== popupWebView)) {
+                        result.cancel()
+                        return true
+                    }
+                    val host = ConnectorOAuth.httpsUrl(url)?.host ?: ""
+                    AlertDialog.Builder(this@AccountWebActivity)
+                        .setTitle(host)
+                        .setMessage(message)
+                        .setPositiveButton(android.R.string.ok) { _, _ -> result.confirm() }
+                        .setNegativeButton(android.R.string.cancel) { _, _ -> result.cancel() }
+                        .setOnCancelListener { result.cancel() }
+                        .show()
+                    return true
+                }
+
             override fun onCloseWindow(window: WebView?) {
                 if (window !== popupWebView) return
                 val source = popupSourceUrl
@@ -2313,7 +2373,7 @@ class AccountWebActivity : AppCompatActivity() {
         popupWebContainer.removeAllViews()
         popup?.setDownloadListener(null)
         popup?.removeJavascriptInterface(ANDROID_DOWNLOAD_BRIDGE_NAME)
-        popup?.destroy()
+        popup?.let { BrowserLocation.detach(it); it.destroy() }
     }
 
     private fun releaseSessionViews(keepPage: Boolean = false) {
@@ -2353,6 +2413,7 @@ class AccountWebActivity : AppCompatActivity() {
             view.webChromeClient = null
             RecentAccountPages.park(view, spec)
         } else {
+            BrowserLocation.detach(view)
             view.destroy()
         }
     }
@@ -2374,7 +2435,7 @@ class AccountWebActivity : AppCompatActivity() {
             cm.setAcceptCookie(true)
             cm.setAcceptThirdPartyCookies(wv, true)
         }
-        if (!isPopup) BrowserLocation.attach(wv)
+        BrowserLocation.attach(wv)
         if (applyInitialSettings) {
             wv.settings.apply {
                 javaScriptEnabled = true
@@ -2565,7 +2626,9 @@ class AccountWebActivity : AppCompatActivity() {
                 if (isPopup) destroyPopupWebView()
                 AccountSessionCoordinator.emitExternalAuthUnavailable(spec.switchSeq, spec.viewInstanceId,
                     "Google OAuth requires a trusted browser.", raw)
-            } else if (sourceTrusted && request.method == "GET" && (isPopup || request.hasGesture() || request.isRedirect)) {
+            } else if (sourceTrusted && !ConnectorOAuth.isGoogle(sourceUrl)) {
+                // A trusted SPA can navigate asynchronously after a click (no gesture flag).
+                // This only offers a user-confirmed fresh site visit; the OAuth request is never replayed.
                 offerConnectorBrowser(spec, raw, sourceMain, isPopup, authorization = true)
             } else {
                 if (isPopup) destroyPopupWebView()
@@ -2617,6 +2680,43 @@ class AccountWebActivity : AppCompatActivity() {
         if (!isFinishing && !isDestroyed) Toast.makeText(this, message, Toast.LENGTH_LONG).show()
     }
 
+    private fun testBrowserLocation(spec: AndroidAccountSessionSpec) {
+        val view = mainWebView ?: return
+        if (!ownsMainView(view, spec) || !BrowserLocation.saved(this).enabled) {
+            showConnectorMessage(connectorText("Aktifkan lokasi di pengaturan Multi Muse dahulu.", "Enable location in Multi Muse settings first.", "请先在 Multi Muse 设置中启用位置。"))
+            return
+        }
+        val generation = activeSessionGeneration.get()
+        val key = "__mm_location_test_" + SystemClock.elapsedRealtime()
+        view.evaluateJavascript("""
+            (()=>{window['$key']=null;
+              if(!navigator.geolocation){window['$key']="Geolocation unavailable";return;}
+              navigator.geolocation.getCurrentPosition(p=>{window['$key']=p.coords.latitude+", "+p.coords.longitude;},
+              e=>{window['$key']="Error "+e.code+": "+e.message;},{timeout:8000});})()
+        """.trimIndent(), null)
+        fun poll(remaining: Int) {
+            uiHandler.postDelayed({
+                if (!ownsMainView(view, spec) || generation != activeSessionGeneration.get()) return@postDelayed
+                view.evaluateJavascript("window['$key'] ?? null") { raw ->
+                    if (!ownsMainView(view, spec) || generation != activeSessionGeneration.get()) return@evaluateJavascript
+                    if (raw != null && raw != "null") {
+                        view.evaluateJavascript("delete window['$key']", null)
+                        val result = runCatching { org.json.JSONTokener(raw).nextValue().toString() }.getOrDefault("Invalid result")
+                        AlertDialog.Builder(this@AccountWebActivity)
+                            .setTitle(connectorText("Hasil lokasi browser", "Browser location result", "浏览器位置结果"))
+                            .setMessage(result.take(300))
+                            .setPositiveButton(android.R.string.ok, null).show()
+                    } else if (remaining > 0) poll(remaining - 1)
+                    else {
+                        view.evaluateJavascript("delete window['$key']", null)
+                        showConnectorMessage(connectorText("Uji lokasi belum mendapat hasil. Pastikan izin lokasi diberikan.", "Location test timed out. Allow the site location request.", "位置测试超时，请允许位置访问。"))
+                    }
+                }
+            }, 350L)
+        }
+        poll(40)
+    }
+
     private fun offerConnectorBrowser(
         spec: AndroidAccountSessionSpec, raw: String, mainUrl: String?, isPopup: Boolean, authorization: Boolean,
     ) {
@@ -2637,10 +2737,17 @@ class AccountWebActivity : AppCompatActivity() {
         if (!ownsMainView(main, spec) || isFinishing || isDestroyed || connectorDialog != null || connectorReturn.isPending()) return
         val generation = activeSessionGeneration.get()
         val title = connectorText("Hubungkan layanan", "Connect service", "连接服务")
-        val explanation = connectorText(
-            "Lanjutkan di browser tepercaya: ${target.host}. Masuk dengan akun ${spec.providerName} yang sama. Jika callback meminta login atau gagal, gunakan pilihan Halaman akun untuk mengulang Connect seluruhnya di browser. Kembali ke Multi Muse setelah selesai; halaman akun akan diperbarui untuk memeriksa status. Sesi browser dan aplikasi terpisah.",
-            "Continue in a trusted browser: ${target.host}. Use the same ${spec.providerName} account. If the callback requires login or fails, choose Account page to repeat Connect entirely in the browser. Return to Multi Muse when done; the page will refresh to check status. Browser and app sessions are separate.",
-            "将在可信浏览器打开 ${target.host}，请使用同一 ${spec.providerName} 账号。如果回调提示登录或失败，请选择账号页面并在浏览器重新连接。完成后返回 Multi Muse，页面将刷新检查状态。浏览器与应用会话独立。",
+        val entry = ConnectorOAuth.freshEntry(spec.entryUrl)?.takeIf {
+            AccountSessionCoordinator.hostMatchesAllowed(Uri.parse(it), spec.allowedHosts)
+        }
+        val explanation = if (authorization) connectorText(
+            "Otorisasi harus dimulai ulang di browser agar login, persetujuan, dan callback memakai sesi yang sama. Buka situs ${spec.providerName}, login ke akun yang sama, buka menu Connectors dan hubungkan layanan dari sana. Setelah situs mengonfirmasi terhubung, kembali ke Multi Muse. Jangan gunakan tab otorisasi lama.",
+            "Authorization must start again in the browser so login, consent and callback use the same session. Open ${spec.providerName}, sign in to the same account, open Connectors and connect the service there. Once the site confirms the connection, return to Multi Muse. Do not reuse the old authorization tab.",
+            "请在浏览器重新开始授权，让登录、同意和回调使用同一会话。打开 ${spec.providerName}，登录同一账号，在连接器菜单发起连接。网站确认连接后返回 Multi Muse。不要复用旧授权页面。",
+        ) else connectorText(
+            "Lanjutkan di browser tepercaya: ${target.host}. Masuk dengan akun ${spec.providerName} yang sama. Kembali ke Multi Muse setelah selesai; halaman akun akan diperbarui untuk memeriksa status. Sesi browser dan aplikasi terpisah.",
+            "Continue in a trusted browser: ${target.host}. Use the same ${spec.providerName} account. Return to Multi Muse when done; the page will refresh to check status. Browser and app sessions are separate.",
+            "将在可信浏览器打开 ${target.host}，请使用同一 ${spec.providerName} 账号。完成后返回 Multi Muse，页面将刷新检查状态。浏览器与应用会话独立。",
         )
         val proxyWarning = if (!spec.proxyUrl.isNullOrBlank()) "\n\n" + connectorText(
             "Proxy akun tidak diterapkan ke browser eksternal.",
@@ -2648,12 +2755,13 @@ class AccountWebActivity : AppCompatActivity() {
             "账号代理不应用于外部浏览器。",
         ) else ""
         fun openInBrowser(url: String) {
-            if (!ownsMainView(main, spec) || activeSessionGeneration.get() != generation || main.url != source) {
+            if (!ownsMainView(main, spec) || activeSessionGeneration.get() != generation || (!authorization && main.url != source)) {
                 if (isPopup) destroyPopupWebView()
                 return
             }
+            if (isPopup) destroyPopupWebView()
             connectorReturn.begin(generation, source, SystemClock.elapsedRealtime())
-            if (!launchConnectorTab(url)) {
+            if (!launchConnectorTab(url, fullBrowser = authorization)) {
                 connectorReturn.clear()
                 if (isPopup) destroyPopupWebView()
                 showConnectorMessage(connectorText("Browser tidak dapat dibuka. Coba lagi.", "Could not open the browser. Retry.", "无法打开浏览器，请重试。"))
@@ -2662,18 +2770,17 @@ class AccountWebActivity : AppCompatActivity() {
         val builder = AlertDialog.Builder(this)
             .setTitle(title)
             .setMessage(explanation + proxyWarning)
-            .setPositiveButton(connectorText("Buka browser", "Open browser", "打开浏览器")) { _, _ -> openInBrowser(raw) }
+            .setPositiveButton(
+                if (authorization) connectorText("Hubungkan dari situs", "Connect on website", "在网站连接")
+                else connectorText("Buka browser", "Open browser", "打开浏览器")
+            ) { _, _ ->
+                if (!authorization) openInBrowser(raw)
+                else if (entry != null) openInBrowser(entry)
+                else showConnectorMessage(connectorText("Situs akun tidak valid.", "Invalid account website.", "账号站点无效。"))
+            }
             .setNegativeButton(connectorText("Batal", "Cancel", "取消")) { _, _ -> if (isPopup) destroyPopupWebView() }
             .setOnCancelListener { if (isPopup) destroyPopupWebView() }
-        if (authorization) {
-            // Browser-held cookies can differ from WebView cookies. Starting at the provider's
-            // safe entry lets the user finish the whole OAuth transaction in one browser context.
-            val entry = spec.entryUrl.takeIf { ConnectorOAuth.httpsUrl(it) != null &&
-                !ConnectorOAuth.isCallback(it) && AccountSessionCoordinator.hostMatchesAllowed(Uri.parse(it), spec.allowedHosts) }
-            if (entry != null) builder.setNeutralButton(connectorText("Halaman akun", "Account page", "账号页面")) { _, _ ->
-                openInBrowser(entry)
-            }
-        } else {
+        if (!authorization) {
             // Preserve the original attachment probe as an explicit action on ambiguous links.
             builder.setNeutralButton(connectorText("Unduh file", "Download file", "下载文件")) { _, _ ->
                 val view = if (isPopup) popupWebView else main
@@ -2688,13 +2795,19 @@ class AccountWebActivity : AppCompatActivity() {
         dialog.show()
     }
 
-    private fun launchConnectorTab(raw: String): Boolean {
+    private fun launchConnectorTab(raw: String, fullBrowser: Boolean = false): Boolean {
         // Keep Google's authorization in the actual user browser. Never transfer session cookies,
         // inject a script into the OAuth page, or reconstruct the original state/redirect URL.
         if (ConnectorOAuth.httpsUrl(raw) == null) return false
         val uri = Uri.parse(raw)
         val pkg = runCatching { CustomTabsClient.getPackageName(this, null) }.getOrNull()
-        if (!pkg.isNullOrBlank()) {
+        // Full browser supports normal site popups, sign-in and its existing cookie jar.
+        // Resolve a browser package rather than letting an app-link re-enter a third-party app.
+        if (fullBrowser && !pkg.isNullOrBlank()) {
+            if (runCatching { startActivity(Intent(Intent.ACTION_VIEW, uri)
+                .addCategory(Intent.CATEGORY_BROWSABLE).setPackage(pkg)) }.isSuccess) return true
+        }
+        if (!fullBrowser && !pkg.isNullOrBlank()) {
             val tab = CustomTabsIntent.Builder().setShowTitle(true)
                 .setShareState(CustomTabsIntent.SHARE_STATE_OFF).setInstantAppsEnabled(false).build()
             tab.intent.setPackage(pkg)
@@ -2733,15 +2846,22 @@ class AccountWebActivity : AppCompatActivity() {
             if (!ownsMainView(main, spec) || generation != activeSessionGeneration.get() ||
                 !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) || !hasWindowFocus() ||
                 popupWebView != null || connectorReturn.isPending()) return@postDelayed
-            if (main.url == source && !ConnectorOAuth.isCallback(source) &&
-                AccountSessionCoordinator.hostMatchesAllowed(Uri.parse(source), spec.allowedHosts)) {
+            val current = main.url
+            if (current != null && !ConnectorOAuth.isCallback(current) &&
+                ConnectorOAuth.httpsUrl(current)?.host == ConnectorOAuth.httpsUrl(source)?.host &&
+                AccountSessionCoordinator.hostMatchesAllowed(Uri.parse(current), spec.allowedHosts)) {
                 runCatching {
                     val cookies = if (supportsMultiProfile()) WebViewCompat.getProfile(main).cookieManager
                     else android.webkit.CookieManager.getInstance()
                     cookies.flush()
                 }
-                snapshotLegacyVaultIfNeeded(spec, source)
+                snapshotLegacyVaultIfNeeded(spec, current)
+                main.settings.cacheMode = WebSettings.LOAD_NO_CACHE
                 main.reload()
+                uiHandler.postDelayed({
+                    if (ownsMainView(main, spec) && main.settings.cacheMode == WebSettings.LOAD_NO_CACHE)
+                        main.settings.cacheMode = WebSettings.LOAD_DEFAULT
+                }, 15000L)
             }
             showConnectorMessage(connectorText(
                 "Periksa status connector di halaman akun. Jika belum terhubung, pastikan akun di browser sama lalu coba lagi.",

@@ -55,6 +55,7 @@ import "./styles.css";
 import "./multi/appearance.css";
 import { mobileStart } from "./multi/mobileStart";
 import { identifySite, parseSite, CUSTOM_SITE_PRESETS } from "./multi/sites";
+import { cachedIcon, discoverIcon, iconKey } from "./multi/siteIcons";
 
 import {
   attachLiquidLens,
@@ -6863,6 +6864,8 @@ function resolveAccountAvatarUrl(
     return acc.avatarUrl;
   }
   if (acc?.providerId === "dot") return "/logos/dot.png";
+  const provider = snapshot?.providers.find(p => p.id === acc?.providerId && p.isCustom);
+  if (provider) return identifySite(provider.entryUrl)?.logo?.src || cachedIcon(provider.entryUrl);
   return undefined;
 }
 
@@ -6898,11 +6901,16 @@ function renderProviderLogo(provider: ProviderInfo, extraClass = ""): string {
     const cls = `${extraClass} ${cfg.fullBleed ? "full-bleed" : ""} ${cfg.monoDark ? "mono-dark-logo" : ""} ${unsupportedCls}`.trim();
     return `<img src="${cfg.src}" alt="${escapeHtml(provider.shortName)}" class="${cls}" draggable="false" />`;
   }
+  const customIcon = provider.isCustom ? cachedIcon(provider.entryUrl) : undefined;
+  if (customIcon) return `<img src="${escapeHtml(customIcon)}" alt="${escapeHtml(provider.shortName)}" class="${escapeHtml(extraClass + " " + unsupportedCls)}" draggable="false" />`;
+  const key = provider.isCustom ? iconKey(provider.entryUrl) : undefined;
+  if (key) void discoverIcon(provider.entryUrl);
+  const iconAttrs = key ? ` data-mm-site-icon="${escapeHtml(key)}" data-mm-icon-class="${escapeHtml(extraClass + " " + unsupportedCls)}" aria-label="${escapeHtml(provider.shortName)}"` : "";
   const initial = Array.from(provider.shortName.trim())[0]?.toUpperCase() || "A";
   const color = provider.isCustom ? customProviderBadgeColor(provider.id) : "";
   const styleAttr = color ? ` style="background:${color};color:#fff"` : "";
   const tagCls = `group-provider-tag ${extraClass} ${unsupportedCls}`.trim();
-  return `<span class="${escapeHtml(tagCls)}"${styleAttr}>${escapeHtml(initial)}</span>`;
+  return `<span class="${escapeHtml(tagCls)}"${styleAttr}${iconAttrs}>${escapeHtml(initial)}</span>`;
 }
 
 function renderCategoryIcon(
@@ -26919,17 +26927,28 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
   document.querySelector<HTMLInputElement>("#custom-site-short")?.addEventListener("input", (ev) => {
     if (modal.kind === "custom-provider") modal.shortNameDraft = (ev.currentTarget as HTMLInputElement).value;
   });
+  let iconPreviewTimer: ReturnType<typeof setTimeout> | undefined;
   function drawSitePreview(url: string) {
+    clearTimeout(iconPreviewTimer);
     const preview = document.getElementById("mm-site-preview");
     if (!preview) return;
     const next = identifySite(url);
     preview.textContent = next?.shortName[0] || "+";
-    if (next?.logo) {
+    const key = iconKey(url);
+    const showIcon = (src: string) => {
+      if (!preview.isConnected || modal.kind !== "custom-provider" || iconKey(modal.entryUrlDraft) !== key) return;
       const icon = new Image(22,22);
-      icon.src = next.logo.src;
-      icon.alt = next.name;
+      icon.src = src;
+      icon.alt = next?.name || "";
       preview.replaceChildren(icon);
-    }
+    };
+    const known = next?.logo?.src || cachedIcon(url);
+    if (known) showIcon(known);
+    else if (key) iconPreviewTimer = setTimeout(() => {
+      if (!preview.isConnected || modal.kind !== "custom-provider" || iconKey(modal.entryUrlDraft) !== key) return;
+      void discoverIcon(url).then(icon => { if (icon) showIcon(icon); });
+    }, 500);
+
   }
   if (modal.kind === "custom-provider") drawSitePreview(modal.entryUrlDraft);
   document.querySelector<HTMLInputElement>("#custom-site-url")?.addEventListener("input", (ev) => {

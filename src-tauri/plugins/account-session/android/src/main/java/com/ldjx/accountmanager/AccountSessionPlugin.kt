@@ -81,6 +81,7 @@ internal object AccountSessionLanguage {
 
 @InvokeArg
 class BrowserPointArgs {
+    var country: String = ""
     var enabled: Boolean = false
     var latitude: Double = 0.0
     var longitude: Double = 0.0
@@ -257,6 +258,18 @@ class AccountSessionPlugin(private val activity: Activity) : Plugin(activity) {
                 }
             )
         }
+    }
+
+    @Command
+    fun getBrowserPoint(invoke: Invoke) {
+        val saved = BrowserLocation.saved(activity)
+        val reply = JSObject()
+        if (saved.enabled) {
+            reply.put("country", saved.country)
+            reply.put("latitude", saved.latitude)
+            reply.put("longitude", saved.longitude)
+        }
+        invoke.resolve(reply)
     }
 
     @Command

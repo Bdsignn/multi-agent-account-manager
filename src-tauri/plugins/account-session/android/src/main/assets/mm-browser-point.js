@@ -13,16 +13,33 @@
   const clearOriginal = geo.clearWatch.bind(geo);
   const watches = new Map();
   let allowed = null;
+  const permissions = navigator.permissions;
+  const savedQuery = permissions && Object.getOwnPropertyDescriptor(permissions, "query");
+  const originalQuery = permissions?.query?.bind(permissions);
+  const permissionStatuses = new Set();
+  function permissionState() { return allowed === null ? "prompt" : allowed ? "granted" : "denied"; }
+  function notifyPermission() {
+    for (const status of permissionStatuses) {
+      const e = new Event("change");
+      status.dispatchEvent(e);
+      if (typeof status.onchange === "function") status.onchange(e);
+    }
+  }
   let nextId = 1000000000;
   function respond(ok, fail, watchId) {
     setTimeout(() => {
-      if (!point || (watchId && !watches.has(watchId))) return;
+      if (watchId && !watches.has(watchId)) return;
+      if (!point) {
+        if (typeof fail === "function") fail({code:2,message:"Simulated location disabled",POSITION_UNAVAILABLE:2});
+        return;
+      }
       if (allowed === null) {
         const lang = navigator.language.split("-")[0];
         const message = lang === "zh" ? "是否允许该网站使用模拟位置？" :
           lang === "en" ? "Allow this site to use your simulated location?" :
           "Izinkan situs ini memakai lokasi simulasi?";
         allowed = window.confirm(location.origin + "\n" + message);
+        notifyPermission();
       }
       if (!allowed) {
         watches.delete(watchId);
@@ -43,6 +60,13 @@
       if (saved[i]) Object.defineProperty(geo, name, saved[i]);
       else delete geo[name];
     });
+    if (permissions && originalQuery) {
+      if (savedQuery) Object.defineProperty(permissions, "query", savedQuery);
+      else delete permissions.query;
+      allowed = null;
+      notifyPermission();
+      permissionStatuses.clear();
+    }
     delete window.__multiMusePoint;
   }
   const methods = {
@@ -63,6 +87,18 @@
   };
   try {
     names.forEach(name=>Object.defineProperty(geo,name,{value:methods[name],configurable:true}));
+    if (permissions && originalQuery) Object.defineProperty(permissions, "query", {
+      configurable: true, value(descriptor) {
+        if (descriptor?.name !== "geolocation") return originalQuery(descriptor);
+        const status = new EventTarget();
+        Object.defineProperties(status, {
+          state:{get:permissionState}, name:{value:"geolocation"},
+          onchange:{value:null,writable:true}
+        });
+        permissionStatuses.add(status);
+        return Promise.resolve(status);
+      }
+    });
     Object.defineProperty(window,"__multiMusePoint",{configurable:true,value(next) {
       if (next === null) {point=null;restore();return;}
       if (!Array.isArray(next) || next.length !== 2 || !next.every(Number.isFinite)) return;

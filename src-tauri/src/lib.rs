@@ -1,5 +1,6 @@
 // Modified for Multi Muse. See NOTICE for attribution and changes.
 mod browser_location;
+mod site_icon;
 #[cfg(desktop)]
 mod browser_bridge;
 mod desktop_tools;
@@ -3984,6 +3985,7 @@ pub fn run() {
       download_and_install_update,
       browser_location::browser_location,
       browser_location::set_browser_location,
+      site_icon::discover_site_icon,
       get_special_thanks,
       window_control,
       open_external_url,
