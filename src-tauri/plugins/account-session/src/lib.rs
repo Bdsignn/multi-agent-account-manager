@@ -157,6 +157,23 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
     .build()
 }
 
+// Multi Muse • only the manager can select a simulated account-browser location.
+#[cfg(target_os = "android")]
+pub async fn set_browser_point(app: &AppHandle, point: Option<(f64, f64)>) -> Result<usize, String> {
+  let (latitude, longitude) = point.unwrap_or_default();
+  let bridge = app.state::<MobileSessionBridge<tauri::Wry>>();
+  let reply = bridge.0.run_mobile_plugin_async::<serde_json::Value>(
+    "setBrowserPoint",
+    serde_json::json!({
+      "enabled": point.is_some(),
+      "latitude": latitude,
+      "longitude": longitude,
+    }),
+  ).await.map_err(|e| e.to_string())?;
+  reply.get("count").and_then(|v| v.as_u64()).map(|n| n as usize)
+    .ok_or_else(|| "Invalid location response".into())
+}
+
 #[cfg(mobile)]
 pub async fn subscribe_events(
   app: &AppHandle,

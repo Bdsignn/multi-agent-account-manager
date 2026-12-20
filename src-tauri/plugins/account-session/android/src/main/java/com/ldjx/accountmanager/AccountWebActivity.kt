@@ -1647,6 +1647,7 @@ class AccountWebActivity : AppCompatActivity() {
             created.webViewClient = object : WebViewClient() {
                 override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
                     if (view !== mainWebView || currentSpec !== spec) return
+                    BrowserLocation.onPage(view)
                     mainLoadFailed = false
                     committedAuthority = null
                     spec.timezoneInitScript?.takeIf { it.isNotBlank() }?.let { tzScript ->
@@ -1715,6 +1716,7 @@ class AccountWebActivity : AppCompatActivity() {
 
                 override fun onPageFinished(view: WebView, url: String?) {
                     if (!ownsMainView(view, spec)) return
+                    BrowserLocation.onPage(view)
                     view.evaluateJavascript(BLOB_DOWNLOAD_INIT_SCRIPT, null)
                     snapshotLegacyVaultIfNeeded(spec, url)
                     spec.desktopBridgeScript?.takeIf { it.isNotBlank() }?.let { bridgeJs ->
@@ -2319,6 +2321,7 @@ class AccountWebActivity : AppCompatActivity() {
             cm.setAcceptCookie(true)
             cm.setAcceptThirdPartyCookies(wv, true)
         }
+        if (!isPopup) BrowserLocation.attach(wv)
         if (applyInitialSettings) {
             wv.settings.apply {
                 javaScriptEnabled = true

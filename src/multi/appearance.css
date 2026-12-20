@@ -107,3 +107,22 @@
 .mm-address {display:inline-flex;align-items:center;gap:6px;border:none;background:transparent;font:inherit;color:var(--mm-link);font-weight:600;cursor:pointer;min-height:44px;margin-top:4px}
 .mm-address svg {width:16px;height:16px}
 @container (max-width:385px){.mm-services {grid-template-columns:1fr}.mm-start h1{font-size:22px}}
+
+/* Mobile layouts share the desktop mark, service picker and keyboard focus. */
+.mm-mobile-name {display:flex;align-items:center;gap:8px;color:var(--mm-text)}
+.mm-mobile-name .mm-header-logo {width:27px;height:24px;object-fit:contain}
+.mm-mobile-onboarding {display:flex;min-height:100%;padding:24px 19px 48px;align-items:center}
+.mm-mobile-onboarding .mm-start {width:min(100%,380px);margin:auto}
+.mm-mobile-onboarding .mm-start .mm-hero {height:45px;width:58px;object-fit:contain;margin-bottom:18px}
+.mm-mobile-onboarding .mm-start h1 {font-size:23px;letter-spacing:-.7px}
+.mm-mobile-onboarding .mm-start p {max-width:315px;font-size:14px;line-height:1.55}
+.mm-mobile-onboarding .mm-services {grid-template-columns:repeat(2,minmax(0,1fr));margin:24px 0 14px}
+.mm-mobile-onboarding .mm-services button {min-width:0;padding:16px 12px;justify-content:center;font-size:14px;gap:10px}
+.mm-mobile-onboarding .mm-services button:active {background:var(--mm-selected);border-color:var(--mm-ring)}
+.mm-mobile-onboarding .mm-service-logo {width:24px;height:24px}
+:root .wx-mobile #mm-mobile-services {background:var(--mm-blue);color:white;font-weight:600;border-radius:12px}
+:root .wx-mobile .mobile-quick-menu {overflow-y:auto;overscroll-behavior:contain;max-height:calc(100dvh - 116px - env(safe-area-inset-top) - env(safe-area-inset-bottom))}
+:root .wx-mobile .mobile-quick-item {min-height:44px;flex-shrink:0}
+:root .wx-mobile .mm-map {padding-bottom:max(20px,env(safe-area-inset-bottom))}
+:root .wx-mobile .mm-map .mm-filters {grid-template-columns:1fr}
+@media(max-width:345px){.mm-mobile-onboarding .mm-services button {gap:6px;padding:14px 6px}.mm-mobile-onboarding .mm-start h1 {font-size:21px}}

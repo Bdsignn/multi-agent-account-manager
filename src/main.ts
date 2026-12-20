@@ -53,6 +53,7 @@ if (typeof window !== "undefined") {
 }
 import "./styles.css";
 import "./multi/appearance.css";
+import { mobileStart } from "./multi/mobileStart";
 import { identifySite, parseSite, CUSTOM_SITE_PRESETS } from "./multi/sites";
 
 import {
@@ -8775,7 +8776,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
       : "general";
 
     const generalTabHtml = `
-      ${platform === "windows" ? `<button class="btn mm-gps" data-mm-location type="button">${MM_PIN} ${locationText()}</button>` : ""}
+      ${platform === "windows" || platform === "android" ? `<button class="btn mm-gps" data-mm-location type="button">${MM_PIN} ${locationText()}</button>` : ""}
       <label class="setting-row" for="modal-language-select">
         <span class="setting-label">${tHtml("界面语言")}</span>
         <select id="modal-language-select" class="modal-input setting-select">
@@ -12219,6 +12220,7 @@ function renderMobileQuickMenu(state: ManagerSnapshot): string {
   return `
     <div id="mobile-quick-backdrop" class="mobile-quick-backdrop"></div>
     <div class="mobile-quick-menu" role="menu">
+      ${state.platform === "android" ? `<button class="mobile-quick-item" data-mm-location type="button">${MM_PIN}<span>${locationText()}</span></button>` : ""}
       <button class="mobile-quick-item" data-quick-action="create-group" type="button">${ICON_GROUP}<span>${tHtml("发起群聊")}</span></button>
       ${enabledProviders
         .map((p) => {
@@ -12531,6 +12533,8 @@ function renderMobileMessagesTab(state: ManagerSnapshot): string {
         </div>
       `;
           })()
+        : !q && !state.accounts.length && !state.groupChats.length && !state.externalAgents.length
+          ? mobileStart(providerMap, renderProviderLogo, renderAppLogoSvg, ICON_PLUS)
         : `
         <div class="empty-list">
           <div class="empty-icon-circle">${ICON_GROUP}</div>
@@ -12546,7 +12550,7 @@ function renderMobileMessagesTab(state: ManagerSnapshot): string {
 
   return `
     <div class="mobile-im-header wx-mob-header">
-      <div class="mobile-im-title">${tHtml("Multi Muse")}</div>
+      <div class="mobile-im-title mm-mobile-name">${renderAppLogoSvg("mm-header-logo")}${tHtml("Multi Muse")}</div>
       <div class="mobile-im-header-actions">
         <button id="mobile-chat-sort-toggle-btn" class="ghost-icon-btn mobile-sort-btn ${desktopChatSortMode === "recent" ? "active" : ""}" data-chat-sort-toggle="1" type="button" title="${desktopChatSortMode === "recent" ? tHtml("当前：新消息置前（点击切回固定顺序）") : tHtml("当前：固定顺序，可拖动排序（点击切为新消息置前）")}" aria-label="${tHtml("消息列表排序")}">${ICON_SORT}<span>${desktopChatSortMode === "recent" ? tHtml("最近") : tHtml("固定")}</span></button>
         <button id="mobile-quick-menu-btn" class="ghost-icon-btn mobile-plus-btn" type="button" title="${tHtml("快捷菜单")}" aria-label="${tHtml("快捷菜单")}">${ICON_PLUS}</button>
@@ -17263,6 +17267,12 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     });
   });
 
+  document.querySelector("#mm-mobile-services")?.addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    mobileQuickMenuOpen = true;
+    rerenderPreservingScroll();
+  });
+
   document.querySelector("#mobile-quick-menu-btn")?.addEventListener("click", (ev) => {
     ev.stopPropagation();
     mobileQuickMenuOpen = !mobileQuickMenuOpen;
@@ -18339,6 +18349,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
   document.querySelectorAll("[data-mm-location]").forEach(btn => btn.addEventListener("click", async ev => {
     ev.stopPropagation();
     desktopQuickMenuOpen = false;
+    mobileQuickMenuOpen = false;
     await import("./multi/location");
     await setModal({kind:"location"});
   }));

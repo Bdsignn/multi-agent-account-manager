@@ -14,7 +14,15 @@ class BrowserLocation extends HTMLElement {
   async connectedCallback() {
     const language = getLanguage();
     const key = language === "zh-CN" ? "zh" : language;
-    const w = words[key];
+    const w = words[key].slice();
+    if (document.documentElement.dataset.platform === "android") {
+      w[2] = {id:"Nonaktifkan lokasi",en:"Disable location",zh:"关闭位置"}[key];
+      w[6] = {
+        id:"Simulasi untuk halaman HTTPS di browser akun. Beri izin saat situs meminta lokasi. GPS ponsel dan IP tetap sama. Pengaturan dihapus saat aplikasi keluar.",
+        en:"Simulates a position in HTTPS account pages. Allow each site when prompted. The device GPS and IP stay unchanged. Resets on exit.",
+        zh:"仅模拟账号浏览器 HTTPS 网页的位置，网站需经确认。设备 GPS 和 IP 不变。退出后重置。"
+      }[key];
+    }
     const places = regions.slice().sort((a,b) => a[key].localeCompare(b[key],language));
     this.textContent = w[10];
     let current: Point | null;

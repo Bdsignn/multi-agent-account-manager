@@ -80,6 +80,13 @@ internal object AccountSessionLanguage {
 }
 
 @InvokeArg
+class BrowserPointArgs {
+    var enabled: Boolean = false
+    var latitude: Double = 0.0
+    var longitude: Double = 0.0
+}
+
+@InvokeArg
 class UiLanguageArgs {
     var english: Boolean = false
 }
@@ -249,6 +256,21 @@ class AccountSessionPlugin(private val activity: Activity) : Plugin(activity) {
                     }
                 }
             )
+        }
+    }
+
+    @Command
+    fun setBrowserPoint(invoke: Invoke) {
+        val args = invoke.parseArgs(BrowserPointArgs::class.java)
+        activity.runOnUiThread {
+            try {
+                val count = BrowserLocation.update(activity, args)
+                val result = JSObject()
+                result.put("count", count)
+                invoke.resolve(result)
+            } catch (e: Exception) {
+                invoke.reject(e.message ?: "WebView location failed")
+            }
         }
     }
 

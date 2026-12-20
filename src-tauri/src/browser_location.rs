@@ -18,7 +18,7 @@ fn manager_only(view: &Webview) -> Result<(), String> {
   Ok(())
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "android"))]
 static ACTIVE: tokio::sync::Mutex<Option<Location>> = tokio::sync::Mutex::const_new(None);
 
 #[cfg(windows)]
@@ -43,9 +43,9 @@ pub(crate) async fn on_open(view: &Webview) -> Result<(), String> {
 #[tauri::command]
 pub(crate) async fn browser_location(webview: Webview) -> Result<Option<Location>, String> {
   manager_only(&webview)?;
-  #[cfg(windows)]
+  #[cfg(any(windows, target_os = "android"))]
   { Ok(ACTIVE.lock().await.clone()) }
-  #[cfg(not(windows))]
+  #[cfg(not(any(windows, target_os = "android")))]
   { Ok(None) }
 }
 
@@ -54,10 +54,11 @@ pub(crate) async fn set_browser_location(
   app: AppHandle, webview: Webview, location: Option<Location>
 ) -> Result<usize, String> {
   manager_only(&webview)?;
-  #[cfg(not(windows))]
-  { let _ = (app, location); Err("Windows WebView2 only".into()) }
-  #[cfg(windows)]
+  #[cfg(not(any(windows, target_os = "android")))]
+  { let _ = (app, location); Err("Browser location is available on Android and Windows.".into()) }
+  #[cfg(any(windows, target_os = "android"))]
   {
+    #[cfg(windows)]
     use tauri::Manager;
     if let Some(p) = &location {
       if p.country.len() != 2 || !p.country.bytes().all(|c| c.is_ascii_uppercase())
@@ -66,6 +67,15 @@ pub(crate) async fn set_browser_location(
       }
     }
     let mut current = ACTIVE.lock().await;
+    #[cfg(target_os = "android")]
+    {
+      let point = location.as_ref().map(|p| (p.latitude, p.longitude));
+      let count = crate::platform::mobile::set_browser_point(&app, point).await?;
+      *current = location;
+      Ok(count)
+    }
+    #[cfg(windows)]
+    {
     let mut changed: Vec<Webview> = Vec::new();
     for (label, view) in app.webviews() {
       if !label.strip_prefix("account-").is_some_and(|num| num.parse::<u64>().is_ok()) { continue; }
@@ -82,5 +92,6 @@ pub(crate) async fn set_browser_location(
     }
     *current = location;
     Ok(changed.len())
+    }
   }
 }

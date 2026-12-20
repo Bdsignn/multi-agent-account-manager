@@ -6,7 +6,7 @@ Distributed under Apache-2.0. The original license is included in LICENSE.
 
 Multi Muse changes (December 2026)
 The project owner supplied the Multi Muse monogram. Modified desktop shell, startup,
-icons, language selection, translations, site recognition, provider menu, Windows
+icons, language selection, translations, site recognition, provider menu, Android and Windows
 browser location controls, release source and community links in this fork.
 Original contributors retain their copyrights. Other brands belong to their owners.
 
@@ -25,3 +25,5 @@ Additional materials
   program. See third-party/sing-box.txt and https://github.com/SagerNet/sing-box/tree/v1.12.24
 * Microsoft WebView2Loader.dll from webview2-com-sys 0.39.0, used with the installed
   Microsoft Edge WebView2 Runtime. https://github.com/wravery/webview2-rs
+* Android builds include the mobile sing-box bridge and a browser location
+  simulator limited to HTTPS account pages. No device GPS sensor is accessed.
