@@ -107,3 +107,18 @@ internal class ConnectorReturnState {
         return visit.source
     }
 }
+
+/** One async popup for a recent actual tap in the verified current main view.
+ * Activity clears the grant on every top-level navigation/account switch.
+ * The trusted source and one-window checks also apply to native gesture popups.
+ */
+internal class ConnectorPopupActivation {
+    private var tapAt: Long? = null
+    fun recordTap(now: Long) { tapAt = now }
+    fun clear() { tapAt = null }
+    fun consume(nativeGesture: Boolean, now: Long): Boolean {
+        val tap = tapAt
+        clear()
+        return nativeGesture || (tap != null && now >= tap && now - tap <= 12000L)
+    }
+}

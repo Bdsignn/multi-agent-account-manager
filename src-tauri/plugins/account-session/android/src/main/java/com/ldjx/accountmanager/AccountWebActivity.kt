@@ -21,6 +21,7 @@ import android.text.TextUtils
 import android.util.Base64
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.DownloadListener
@@ -82,6 +83,7 @@ class AccountWebActivity : AppCompatActivity() {
     private lateinit var headerTitleView: TextView
     private lateinit var backBtn: Button
     private lateinit var refreshBtn: Button
+    private lateinit var connectBtn: Button
     private lateinit var closePopupBtn: Button
     private lateinit var mainWebContainer: FrameLayout
     private lateinit var loadingView: ProgressBar
@@ -103,6 +105,7 @@ class AccountWebActivity : AppCompatActivity() {
     private var mainInputEnabled: Boolean = false
     private var popupInputEnabled: Boolean = false
     private val connectorReturn = ConnectorReturnState()
+    private val popupActivation = ConnectorPopupActivation()
     private var connectorDialog: AlertDialog? = null
     private var popupSourceUrl: String? = null
     private var popupSawCallback = false
@@ -1384,8 +1387,25 @@ class AccountWebActivity : AppCompatActivity() {
             }
         }
 
+        connectBtn = Button(this).apply {
+            textSize = 12f
+            isAllCaps = false
+            minimumWidth = 0
+            minWidth = 0
+            setPadding(dp(7), 0, dp(7), 0)
+            text = connectorText("Connect", "Connect", "连接")
+            contentDescription = connectorText("Hubungkan layanan di browser", "Connect services in browser", "在浏览器连接服务")
+            setOnClickListener {
+                val spec = currentSpec ?: return@setOnClickListener
+                val main = mainWebView ?: return@setOnClickListener
+                if (!ownsMainView(main, spec) || !mainInputEnabled) return@setOnClickListener
+                if (popupWebView != null) completePopupVisit()
+                offerConnectorBrowser(spec, spec.entryUrl, main.url, isPopup = false, authorization = true)
+            }
+        }
         topBar.addView(backBtn)
         topBar.addView(headerTitleView)
+        topBar.addView(connectBtn)
         topBar.addView(refreshBtn)
         val contentFrame = FrameLayout(this).apply {
             layoutParams = LinearLayout.LayoutParams(
@@ -1651,7 +1671,13 @@ class AccountWebActivity : AppCompatActivity() {
             created.visibility = View.INVISIBLE
             created.isFocusable = false
             created.isFocusableInTouchMode = false
-            created.setOnTouchListener { _, _ -> !mainInputEnabled }
+            created.setOnTouchListener { _, event ->
+                if (mainInputEnabled && event.actionMasked == MotionEvent.ACTION_UP && ownsMainView(created, spec)) {
+                    val url = created.url
+                    if (trustedPopupSource(url, spec)) popupActivation.recordTap(SystemClock.elapsedRealtime())
+                }
+                !mainInputEnabled
+            }
 
             configureAccountWebView(
                 wv = created,
@@ -1665,6 +1691,7 @@ class AccountWebActivity : AppCompatActivity() {
             created.webViewClient = object : WebViewClient() {
                 override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
                     if (view !== mainWebView || currentSpec !== spec) return
+                    popupActivation.clear()
                     if (ConnectorOAuth.isGoogle(url)) {
                         view.stopLoading()
                         mainLoadFailed = true
@@ -1797,10 +1824,12 @@ class AccountWebActivity : AppCompatActivity() {
                     isUserGesture: Boolean,
                     resultMsg: Message?,
                 ): Boolean {
-                    if (!isUserGesture || resultMsg == null || popupWebView != null) {
-                        return false
-                    }
-                    if (!ownsMainView(view, spec)) return false
+                    if (resultMsg == null || popupWebView != null || connectorDialog != null ||
+                        connectorReturn.isPending() || !mainInputEnabled || !ownsMainView(view, spec) ||
+                        !trustedPopupSource(view.url, spec)) return false
+                    // SPA connectors often open a window after a fetch/await; Chromium then
+                    // reports no gesture. Permit one popup per recent real tap on this page.
+                    if (!popupActivation.consume(isUserGesture, SystemClock.elapsedRealtime())) return false
                     return createBoundAuthPopup(spec, resultMsg)
                 }
 
@@ -1993,6 +2022,13 @@ class AccountWebActivity : AppCompatActivity() {
         view === mainWebView && currentSpec === spec &&
             AccountSessionCoordinator.isCurrent(spec.switchSeq, spec.viewInstanceId)
 
+    private fun trustedPopupSource(url: String?, spec: AndroidAccountSessionSpec): Boolean {
+        if (ConnectorOAuth.httpsUrl(url) == null || ConnectorOAuth.isGoogle(url)) return false
+        val uri = Uri.parse(url)
+        return uri.encodedAuthority == committedAuthority &&
+            AccountSessionCoordinator.hostMatchesAllowed(uri, spec.allowedHosts)
+    }
+
     @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
     private fun createBoundAuthPopup(
         spec: AndroidAccountSessionSpec,
@@ -2154,6 +2190,18 @@ class AccountWebActivity : AppCompatActivity() {
         }
         transport.webView = popup
         resultMsg.sendToTarget()
+        // An empty window can otherwise block every subsequent Connect tap.
+        uiHandler.postDelayed({
+            if (popup === popupWebView && popupOverlayRoot.visibility != View.VISIBLE &&
+                connectorDialog == null && !connectorReturn.isPending()) {
+                destroyPopupWebView()
+                showConnectorMessage(connectorText(
+                    "Popup belum terbuka. Coba tombol Connect di toolbar untuk menghubungkan dari browser.",
+                    "No authorization page opened. Use the toolbar Connect button to connect in your browser.",
+                    "授权页面未打开，请使用工具栏连接按钮在浏览器中连接。",
+                ))
+            }
+        }, 25000L)
         return true
     }
 
@@ -2373,6 +2421,7 @@ class AccountWebActivity : AppCompatActivity() {
             view?.url?.let(Uri::parse)?.encodedAuthority == committedAuthority
         activeSessionGeneration.incrementAndGet()
         connectorReturn.clear()
+        popupActivation.clear()
         connectorDialog?.dismiss()
         connectorDialog = null
         mainAuthObserved = false
@@ -2430,7 +2479,9 @@ class AccountWebActivity : AppCompatActivity() {
                 domStorageEnabled = true
                 databaseEnabled = true
                 setSupportMultipleWindows(supportMultipleWindows)
-                javaScriptCanOpenWindowsAutomatically = false
+                // The chrome client enforces trusted source, a recent real tap, one
+                // popup and explicit consent before leaving the account allowlist.
+                javaScriptCanOpenWindowsAutomatically = supportMultipleWindows && !isPopup
                 allowFileAccess = false
                 allowContentAccess = false
                 mediaPlaybackRequiresUserGesture = false
@@ -2477,6 +2528,7 @@ class AccountWebActivity : AppCompatActivity() {
                 }
             }
         }
+        wv.settings.javaScriptCanOpenWindowsAutomatically = supportMultipleWindows && !isPopup
         wv.addJavascriptInterface(blobBridge, ANDROID_DOWNLOAD_BRIDGE_NAME)
         if (!isPopup) {
             wv.addJavascriptInterface(desktopBridge, "__diehaoDesktop")
@@ -2692,9 +2744,9 @@ class AccountWebActivity : AppCompatActivity() {
             AccountSessionCoordinator.hostMatchesAllowed(Uri.parse(it), spec.allowedHosts)
         }
         val explanation = if (authorization) connectorText(
-            "Otorisasi harus dimulai ulang di browser agar login, persetujuan, dan callback memakai sesi yang sama. Buka situs ${spec.providerName}, login ke akun yang sama, buka menu Connectors dan hubungkan layanan dari sana. Setelah situs mengonfirmasi terhubung, kembali ke Multi Muse. Jangan gunakan tab otorisasi lama.",
-            "Authorization must start again in the browser so login, consent and callback use the same session. Open ${spec.providerName}, sign in to the same account, open Connectors and connect the service there. Once the site confirms the connection, return to Multi Muse. Do not reuse the old authorization tab.",
-            "请在浏览器重新开始授权，让登录、同意和回调使用同一会话。打开 ${spec.providerName}，登录同一账号，在连接器菜单发起连接。网站确认连接后返回 Multi Muse。不要复用旧授权页面。",
+            "Login dulu ke situs ${spec.providerName} di browser ponsel menggunakan akun yang sama dengan akun aktif di Multi Muse. Kemudian buka Settings → Connectors di situs itu dan klik Connect di sana. Selesaikan persetujuan sampai situs benar-benar menampilkan Connected, lalu kembali ke Multi Muse. Jangan memulai otorisasi dari tab lama atau kartu Connect di aplikasi. Sesi browser dan aplikasi terpisah.",
+            "First sign in to ${spec.providerName} in your phone browser using the same active account as Multi Muse. Open Settings → Connectors there and press Connect on the website. Finish consent until the website confirms Connected, then return to Multi Muse. Do not start authorization from an old tab or an in-app Connect card. The browser and app have separate sessions.",
+            "请先在手机浏览器打开 ${spec.providerName}，登录与 Multi Muse 当前账号相同的账号，再在网站设置的连接器菜单点击连接。网站确认连接后返回 Multi Muse。请勿从旧标签页或应用内连接卡片发起授权。浏览器和应用会话独立。",
         ) else connectorText(
             "Lanjutkan di browser tepercaya: ${target.host}. Masuk dengan akun ${spec.providerName} yang sama. Kembali ke Multi Muse setelah selesai; halaman akun akan diperbarui untuk memeriksa status. Sesi browser dan aplikasi terpisah.",
             "Continue in a trusted browser: ${target.host}. Use the same ${spec.providerName} account. Return to Multi Muse when done; the page will refresh to check status. Browser and app sessions are separate.",
@@ -2815,8 +2867,8 @@ class AccountWebActivity : AppCompatActivity() {
                 }, 15000L)
             }
             showConnectorMessage(connectorText(
-                "Periksa status connector di halaman akun. Jika belum terhubung, pastikan akun di browser sama lalu coba lagi.",
-                "Check connector status on the account page. If it is not connected, verify the browser uses the same account and retry.",
+                "Periksa Settings → Connectors pada situs akun (bukan kartu chat lama). Jika belum terhubung, pastikan akun browser sama lalu coba lagi.",
+                "Check Settings → Connectors on the account website, not an old chat card. If not connected, verify the browser uses the same account and retry.",
                 "请在账号页面核对连接状态；若未连接，请确认浏览器登录的是同一账号后重试。",
             ))
         }, 600L)

@@ -47,3 +47,9 @@ Merged upstream main/tag v0.9.6 (`9cd065a78c126c54e4e81cc088e701eed14d4734`) int
 * Correct parsing of Android release tags and validate platform-specific release assets in the fork updater. Publish a plain-version latest.json manifest with Android URL, size and SHA-256 so older Multi Muse APKs can discover the update in-app.
 
 The Google Drive production transaction and Android Geocoder availability require a real phone and the user's own provider session. Geocoding is service-dependent; if an address is not found, use exact coordinates. No claim is made that third-party websites that use IP or account-region signals will report the simulated coordinate.
+
+### v0.9.8 follow-up: asynchronous popups and user browser sessions
+
+A user recording demonstrated a Google account chooser followed by the signed-out Muse landing page and a connection error in the app. This shows why forwarding the WebView-started consent URL fails: the receiving browser has a different first-party session. The connector flow must be entirely initiated within the logged-in browser; the app only refreshes and checks the active site on return. Historical chat cards do not prove current connection status.
+
+The main WebView now allows a bounded asynchronous popup from a verified active account page after a recent real tap; a single grant is consumed, expires after 12 seconds, and is cleared on navigation or account switch. Empty popups expire after 25 seconds. The toolbar Connect action provides a fallback for inaccessible buttons, including GitHub, and starts a fresh visit to the account provider rather than replaying authorization state. The original profile allowlist and separate native account callbacks remain intact. The user must authorize in the actual website using the same provider identity. This is not a guarantee of third-party consent, account eligibility, or availability.
