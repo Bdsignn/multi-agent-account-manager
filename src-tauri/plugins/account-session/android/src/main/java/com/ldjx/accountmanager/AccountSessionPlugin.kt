@@ -82,9 +82,15 @@ internal object AccountSessionLanguage {
 @InvokeArg
 class BrowserPointArgs {
     var country: String = ""
+    var address: String = ""
     var enabled: Boolean = false
     var latitude: Double = 0.0
     var longitude: Double = 0.0
+}
+
+@InvokeArg
+class AddressSearchArgs {
+    var query: String = ""
 }
 
 @InvokeArg
@@ -266,10 +272,62 @@ class AccountSessionPlugin(private val activity: Activity) : Plugin(activity) {
         val reply = JSObject()
         if (saved.enabled) {
             reply.put("country", saved.country)
+            reply.put("address", saved.address)
             reply.put("latitude", saved.latitude)
             reply.put("longitude", saved.longitude)
         }
         invoke.resolve(reply)
+    }
+
+    @Command
+    fun searchBrowserLocation(invoke: Invoke) {
+        val query = invoke.parseArgs(AddressSearchArgs::class.java).query.trim()
+        if (query.length !in 3..200 || !android.location.Geocoder.isPresent()) {
+            invoke.reject("Address search is unavailable; enter coordinates manually.")
+            return
+        }
+        val geocoder = android.location.Geocoder(activity.applicationContext, Locale.getDefault())
+        val completed = java.util.concurrent.atomic.AtomicBoolean(false)
+        val handler = android.os.Handler(android.os.Looper.getMainLooper())
+        fun fail(message: String) {
+            if (completed.compareAndSet(false, true)) invoke.reject(message)
+        }
+        fun success(addresses: List<android.location.Address>) {
+            if (!completed.compareAndSet(false, true)) return
+            val results = JSArray()
+            addresses.filter { it.hasLatitude() && it.hasLongitude() }
+                .filter { it.latitude in -90.0..90.0 && it.longitude in -180.0..180.0 }
+                .take(5).forEach { address ->
+                    val code = address.countryCode?.uppercase(Locale.ROOT)
+                        ?.takeIf { it.matches(Regex("[A-Z]{2}")) } ?: "ZZ"
+                    val label = (address.getAddressLine(0) ?: listOfNotNull(address.featureName, address.locality,
+                        address.adminArea, address.countryName).distinct().joinToString(", "))
+                        .ifBlank { query }.take(300)
+                    results.put(JSObject().apply {
+                        put("country", code)
+                        put("address", label)
+                        put("latitude", address.latitude)
+                        put("longitude", address.longitude)
+                    })
+                }
+            invoke.resolve(JSObject().apply { put("results", results) })
+        }
+        handler.postDelayed({ fail("Address search timed out; try coordinates.") }, 12000L)
+        try {
+            if (Build.VERSION.SDK_INT >= 33) {
+                geocoder.getFromLocationName(query, 5, object : android.location.Geocoder.GeocodeListener {
+                    override fun onGeocode(addresses: MutableList<android.location.Address>) = success(addresses)
+                    override fun onError(errorMessage: String?) = fail("Address search failed; try coordinates.")
+                })
+            } else {
+                thread(name = "mm-address-search") {
+                    try {
+                        @Suppress("DEPRECATION")
+                        success(geocoder.getFromLocationName(query, 5) ?: emptyList())
+                    } catch (_: Exception) { fail("Address search failed; try coordinates.") }
+                }
+            }
+        } catch (_: Exception) { fail("Address search failed; try coordinates.") }
     }
 
     @Command

@@ -7,6 +7,8 @@ use tauri::{AppHandle, Webview};
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct Location {
   country: String,
+  #[serde(default)]
+  address: String,
   latitude: f64,
   longitude: f64,
 }
@@ -67,7 +69,7 @@ pub(crate) async fn set_browser_location(
     #[cfg(windows)]
     use tauri::Manager;
     if let Some(p) = &location {
-      if p.country.len() != 2 || !p.country.bytes().all(|c| c.is_ascii_uppercase())
+      if p.address.chars().count() > 300 || p.country.len() != 2 || !p.country.bytes().all(|c| c.is_ascii_uppercase())
         || !(-90.0..=90.0).contains(&p.latitude) || !(-180.0..=180.0).contains(&p.longitude) {
         return Err("Invalid location".into());
       }
@@ -75,7 +77,7 @@ pub(crate) async fn set_browser_location(
     let mut current = ACTIVE.lock().await;
     #[cfg(target_os = "android")]
     {
-      let point = location.as_ref().map(|p| (p.country.as_str(), p.latitude, p.longitude));
+      let point = location.as_ref().map(|p| (p.country.as_str(), p.address.as_str(), p.latitude, p.longitude));
       let count = crate::platform::mobile::set_browser_point(&app, point).await?;
       *current = location;
       Ok(count)
@@ -100,4 +102,21 @@ pub(crate) async fn set_browser_location(
     Ok(changed.len())
     }
   }
+}
+
+#[tauri::command]
+pub(crate) async fn search_browser_location(app: AppHandle, webview: Webview, query: String) -> Result<Vec<Location>, String> {
+  manager_only(&webview)?;
+  let query = query.trim();
+  if !(3..=200).contains(&query.chars().count()) { return Err("Enter an address (3–200 characters).".into()); }
+  #[cfg(target_os = "android")]
+  {
+    let value = crate::platform::mobile::search_browser_location(&app, query).await?;
+    let results = value.get("results").cloned().unwrap_or_else(|| serde_json::json!([]));
+    let points: Vec<Location> = serde_json::from_value(results).map_err(|e| e.to_string())?;
+    Ok(points.into_iter().filter(|p| p.country.len()==2 && p.country.bytes().all(|c| c.is_ascii_uppercase()) &&
+      (-90.0..=90.0).contains(&p.latitude) && (-180.0..=180.0).contains(&p.longitude) && p.address.chars().count()<=300).take(5).collect())
+  }
+  #[cfg(not(target_os = "android"))]
+  { let _ = app; Err("Address search is available on Android; enter coordinates manually.".into()) }
 }

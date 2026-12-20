@@ -159,14 +159,15 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
 
 // Multi Muse • only the manager can select a simulated account-browser location.
 #[cfg(target_os = "android")]
-pub async fn set_browser_point(app: &AppHandle, point: Option<(&str, f64, f64)>) -> Result<usize, String> {
-  let (country, latitude, longitude) = point.unwrap_or_default();
+pub async fn set_browser_point(app: &AppHandle, point: Option<(&str, &str, f64, f64)>) -> Result<usize, String> {
+  let (country, address, latitude, longitude) = point.unwrap_or_default();
   let bridge = app.state::<MobileSessionBridge<tauri::Wry>>();
   let reply = bridge.0.run_mobile_plugin_async::<serde_json::Value>(
     "setBrowserPoint",
     serde_json::json!({
       "enabled": point.is_some(),
       "country": country,
+      "address": address,
       "latitude": latitude,
       "longitude": longitude,
     }),
@@ -612,4 +613,10 @@ pub async fn download_and_install_apk(
 pub async fn get_browser_point(app: &AppHandle) -> Result<serde_json::Value, String> {
   let bridge = app.state::<MobileSessionBridge<tauri::Wry>>();
   bridge.0.run_mobile_plugin_async("getBrowserPoint", serde_json::json!({})).await.map_err(|e| e.to_string())
+}
+
+#[cfg(target_os = "android")]
+pub async fn search_browser_location(app: &AppHandle, query: &str) -> Result<serde_json::Value, String> {
+  let bridge = app.state::<MobileSessionBridge<tauri::Wry>>();
+  bridge.0.run_mobile_plugin_async("searchBrowserLocation", serde_json::json!({"query":query})).await.map_err(|e| e.to_string())
 }

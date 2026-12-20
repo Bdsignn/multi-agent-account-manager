@@ -145,7 +145,7 @@ struct GithubAsset {
 }
 
 fn clean_version(raw: &str) -> &str {
-  raw.trim().trim_start_matches(['v', 'V'])
+  raw.trim().strip_prefix("android-").unwrap_or(raw.trim()).trim_start_matches(['v', 'V'])
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -348,8 +348,8 @@ fn manifest_to_update_result(
   if latest_version.is_empty() {
     return None;
   }
-  let asset = manifest.platforms.get(platform_key);
-  let has_update = is_newer_version(current_version, &latest_version);
+  let asset = manifest.platforms.get(platform_key).filter(|a| validate_download_url(&a.url).is_ok());
+  let has_update = asset.is_some() && is_newer_version(current_version, &latest_version);
   Some(UpdateCheckResult {
     current_version: current_version.to_string(),
     latest_version,
@@ -411,8 +411,8 @@ pub async fn check_for_updates(app: &AppHandle) -> Result<UpdateCheckResult, Str
   let release: GithubRelease =
     serde_json::from_str(&body).map_err(|e| format!("解析更新信息失败: {e}"))?;
   let latest_version = clean_version(&release.tag_name).to_string();
-  let has_update = is_newer_version(&current_version, &latest_version);
-  let asset = select_github_asset(&release.assets, platform_key);
+  let asset = select_github_asset(&release.assets, platform_key).filter(|a| validate_download_url(&a.browser_download_url).is_ok());
+  let has_update = asset.is_some() && is_newer_version(&current_version, &latest_version);
 
   Ok(UpdateCheckResult {
     current_version: current_version.clone(),
@@ -985,7 +985,7 @@ fn detect_qr_mime(content_type: Option<&str>, bytes: &[u8]) -> Option<&'static s
 }
 
 const SPECIAL_THANKS_JSON_URL: &str =
-  "https://raw.githubusercontent.com/ldjx7/multi-agent-account-manager/main/thanks.json";
+  "https://raw.githubusercontent.com/Bdsignn/multi-agent-account-manager/main/thanks.json";
 const MAX_THANKS_AVATAR_BYTES: usize = 512 * 1024;
 static SPECIAL_THANKS_CACHE: tokio::sync::OnceCell<
   tokio::sync::Mutex<Option<(std::time::Instant, SpecialThanksInfo)>>,
@@ -1336,6 +1336,15 @@ pub async fn fetch_special_thanks(force: bool) -> Result<SpecialThanksInfo, Stri
 mod tests {
   use super::*;
 
+  #[test]
+  fn android_release_tags_increase_version() {
+    assert!(is_newer_version("0.9.7", "android-v0.9.8"));
+    assert!(!is_newer_version("0.9.8", "android-v0.9.8"));
+    assert!(!is_newer_version("0.9.8", "android-v0.9.7"));
+    assert_eq!(clean_version("android-v0.9.8"), "0.9.8");
+    assert!(validate_download_url("https://github.com/Bdsignn/multi-agent-account-manager/releases/download/android-v0.9.8/Multi-Muse-0.9.8-Android-arm64.apk").is_ok());
+    assert!(validate_download_url("https://github.com/ldjx7/multi-agent-account-manager/releases/download/v0.9.6/app.apk").is_err());
+  }
   #[test]
   fn parse_special_thanks_and_qq_avatar_fallback() {
     let raw = r#"{

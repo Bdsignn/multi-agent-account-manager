@@ -28,11 +28,16 @@ function updateNodes(key: string, icon: string) {
   for (const node of document.querySelectorAll<HTMLElement>("[data-mm-site-icon]")) {
     if (node.dataset.mmSiteIcon !== key) continue;
     const img = new Image();
-    img.src = icon;
     img.alt = node.getAttribute("aria-label") || "";
     img.className = node.dataset.mmIconClass || "";
     img.draggable=false;
-    img.onload = () => { if(node.isConnected && node.dataset.mmSiteIcon === key) node.replaceWith(img); };
+    img.onload = () => {
+      if(node.isConnected && node.dataset.mmSiteIcon === key) {
+        if(node.dataset.mmIconAvatar === "true") node.parentElement?.classList.add("has-photo");
+        node.replaceWith(img);
+      }
+    };
+    img.src = icon;
     // Keep the initial/letter if the website served invalid image content.
   }
 }

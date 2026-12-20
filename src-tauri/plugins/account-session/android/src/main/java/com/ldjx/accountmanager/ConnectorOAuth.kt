@@ -77,9 +77,9 @@ internal object ConnectorOAuth {
     fun externalAuthorization(raw: String?, source: String?, isAllowed: Boolean): Boolean {
         if (isGoogle(raw)) return true
         if (!isAuthorization(raw)) return false
-        val target = httpsUrl(raw) ?: return false
-        val origin = httpsUrl(source)
-        return !isAllowed || origin == null || !target.host.equals(origin.host, true)
+        // Match upstream: approved provider hosts stay in the isolated account profile,
+        // retaining cookies, popup opener and callback. Google is the policy exception above.
+        return !isAllowed
     }
 }
 

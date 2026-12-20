@@ -19,6 +19,7 @@ internal object BrowserLocation {
         val p = prefs(context)
         return BrowserPointArgs().apply {
             country = p.getString("country", "") ?: ""
+            address = p.getString("address", "") ?: ""
             latitude = p.getString("latitude", "0")?.toDoubleOrNull() ?: 0.0
             longitude = p.getString("longitude", "0")?.toDoubleOrNull() ?: 0.0
             enabled = country.matches(Regex("[A-Z]{2}")) && latitude in -90.0..90.0 && longitude in -180.0..180.0
@@ -54,12 +55,13 @@ internal object BrowserLocation {
     fun update(context: Context, args: BrowserPointArgs): Int {
         require(args.latitude in -90.0..90.0 && args.longitude in -180.0..180.0)
         require(!args.enabled || args.country.matches(Regex("[A-Z]{2}")))
+        require(args.address.length <= 300)
         val next = code(context, args)
         val live = views.keys.toList()
         try {
             live.forEach { applyPoint(it, next) }
             val edit = prefs(context).edit().clear()
-            if (args.enabled) edit.putString("country", args.country)
+            if (args.enabled) edit.putString("country", args.country).putString("address", args.address)
                 .putString("latitude", args.latitude.toString()).putString("longitude", args.longitude.toString())
             check(edit.commit()) { "Location preference could not be saved" }
         } catch (error: Exception) {

@@ -42,5 +42,16 @@ test("Indonesian labels and placeholders", () => {
 test("update source belongs to the fork", () => {
   const rs = readFileSync("src-tauri/src/updater.rs","utf8");
   assert.ok(rs.includes("https://github.com/Bdsignn/multi-agent-account-manager/releases/latest/download/latest.json"));
-  assert.ok(!rs.includes("ldjx7/multi-agent-account-manager/releases/"));
+  assert.ok(!rs.split("#[cfg(test)]")[0].includes("ldjx7/multi-agent-account-manager/releases/"));
+});
+
+test("new manager commands have IPC permission and registration",()=>{
+  const build=readFileSync("src-tauri/build.rs","utf8");
+  const capability=JSON.parse(readFileSync("src-tauri/capabilities/manager.json","utf8"));
+  const lib=readFileSync("src-tauri/src/lib.rs","utf8");
+  for(const command of ["discover_site_icon","search_browser_location","browser_location","set_browser_location"]){
+    assert.ok(build.includes('"'+command+'"'),command);
+    assert.ok(capability.permissions.includes("allow-"+command.replaceAll("_","-")),command);
+    assert.ok(lib.includes("::"+command+","),command);
+  }
 });

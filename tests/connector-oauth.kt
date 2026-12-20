@@ -25,7 +25,7 @@ fun main() {
     )) {
         expect(ConnectorOAuth.isAuthorization(url), "Recognize authorization: " + java.net.URI(url).host)
         expect(ConnectorOAuth.externalAuthorization(url, source, false), "Route external")
-        expect(ConnectorOAuth.externalAuthorization(url, source, true), "Route even when host is allowlisted")
+        expect(ConnectorOAuth.externalAuthorization(url, source, true) == ConnectorOAuth.isGoogle(url), "Keep approved providers in original profile; only Google requires system browser")
     }
     val sameSite = "https://muse.ai/oauth/authorize?client_id=test&response_type=code"
     expect(!ConnectorOAuth.externalAuthorization(sameSite, source, true), "Same-origin allowed popup preserves opener")

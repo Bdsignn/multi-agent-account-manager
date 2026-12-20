@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-discover-site-icon"
+description = "Enables the discover_site_icon command without any pre-configured scope."
+commands.allow = ["discover_site_icon"]
+
+[[permission]]
+identifier = "deny-discover-site-icon"
+description = "Denies the discover_site_icon command without any pre-configured scope."
+commands.deny = ["discover_site_icon"]

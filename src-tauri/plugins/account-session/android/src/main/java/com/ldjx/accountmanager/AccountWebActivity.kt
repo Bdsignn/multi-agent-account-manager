@@ -106,6 +106,7 @@ class AccountWebActivity : AppCompatActivity() {
     private var connectorDialog: AlertDialog? = null
     private var popupSourceUrl: String? = null
     private var popupSawCallback = false
+    private var popupVisitedOtherOrigin = false
     private var mainAuthObserved = false
     private var lastTrustedMainUrl: String? = null
     private var closingFromManager: Boolean = false
@@ -1348,7 +1349,7 @@ class AccountWebActivity : AppCompatActivity() {
             isAllCaps = false
             setOnClickListener {
                 if (popupWebView != null) {
-                    destroyPopupWebView()
+                    completePopupVisit()
                 } else {
                     returnToAccountList()
                 }
@@ -1386,29 +1387,6 @@ class AccountWebActivity : AppCompatActivity() {
         topBar.addView(backBtn)
         topBar.addView(headerTitleView)
         topBar.addView(refreshBtn)
-        topBar.addView(Button(this).apply {
-            text = "⋮"
-            textSize = 19f
-            minimumWidth = dp(40)
-            minWidth = dp(40)
-            setPadding(dp(5), 0, dp(5), 0)
-            contentDescription = connectorText("Opsi browser", "Browser options", "浏览器选项")
-            setOnClickListener {
-                val spec = currentSpec ?: return@setOnClickListener
-                val source = mainWebView?.url ?: return@setOnClickListener
-                if (!mainInputEnabled || popupWebView != null) return@setOnClickListener
-                AlertDialog.Builder(this@AccountWebActivity)
-                    .setTitle(connectorText("Opsi browser", "Browser options", "浏览器选项"))
-                    .setItems(arrayOf(
-                        connectorText("Hubungkan di browser HP", "Connect in phone browser", "在手机浏览器连接"),
-                        connectorText("Uji lokasi browser", "Test browser location", "测试浏览器位置"),
-                    )) { _, which ->
-                        if (which == 0) offerConnectorBrowser(spec, spec.entryUrl, source, false, true)
-                        else testBrowserLocation(spec)
-                    }.show()
-            }
-        })
-
         val contentFrame = FrameLayout(this).apply {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -2037,6 +2015,7 @@ class AccountWebActivity : AppCompatActivity() {
         popupInputEnabled = false
         popupSourceUrl = mainWebView?.url
         popupSawCallback = false
+        popupVisitedOtherOrigin = false
         popup.visibility = View.INVISIBLE
         popup.isFocusable = false
         popup.isFocusableInTouchMode = false
@@ -2104,8 +2083,11 @@ class AccountWebActivity : AppCompatActivity() {
                     return
                 }
                 BrowserLocation.onPage(view)
-                if (ConnectorOAuth.isCallback(url)) popupSawCallback = true
+                val sourceHost = ConnectorOAuth.httpsUrl(popupSourceUrl)?.host
                 val host = uri.host ?: ""
+                if (sourceHost != null && !host.equals(sourceHost, ignoreCase = true)) popupVisitedOtherOrigin = true
+                if (ConnectorOAuth.isCallback(url) || (popupVisitedOtherOrigin && host.equals(sourceHost, ignoreCase = true)))
+                    popupSawCallback = true
                 popupDomainLabel.text = AccountSessionLanguage.text("认证域名 · $host", "Sign-in domain · $host")
                 popupOverlayRoot.visibility = View.VISIBLE
                 view.visibility = View.VISIBLE
@@ -2139,13 +2121,7 @@ class AccountWebActivity : AppCompatActivity() {
 
             override fun onCloseWindow(window: WebView?) {
                 if (window !== popupWebView) return
-                val source = popupSourceUrl
-                val callbackSeen = popupSawCallback
-                destroyPopupWebView()
-                mainWebView?.requestFocus()
-                if (callbackSeen && source != null && !connectorReturn.isPending()) {
-                    refreshConnectorPage(spec, source)
-                }
+                completePopupVisit()
             }
 
             override fun onPermissionRequest(request: PermissionRequest) {
@@ -2354,6 +2330,17 @@ class AccountWebActivity : AppCompatActivity() {
         runCatching { cb?.onCustomViewHidden() }
     }
 
+    // Only a callback/first-party return triggers an authoritative page refresh;
+    // closing a popup alone never reports a successful connection.
+    private fun completePopupVisit() {
+        val source = popupSourceUrl
+        val callbackSeen = popupSawCallback
+        val spec = currentSpec
+        destroyPopupWebView()
+        mainWebView?.requestFocus()
+        if (spec != null && callbackSeen && source != null && !connectorReturn.isPending()) refreshConnectorPage(spec, source)
+    }
+
     private fun destroyPopupWebView() {
         val popup = popupWebView
         val spec = currentSpec
@@ -2368,6 +2355,7 @@ class AccountWebActivity : AppCompatActivity() {
         popupInputEnabled = false
         popupSourceUrl = null
         popupSawCallback = false
+        popupVisitedOtherOrigin = false
         popupOverlayRoot.visibility = View.GONE
         popupDomainLabel.text = ""
         popupWebContainer.removeAllViews()
@@ -2678,43 +2666,6 @@ class AccountWebActivity : AppCompatActivity() {
 
     private fun showConnectorMessage(message: String) {
         if (!isFinishing && !isDestroyed) Toast.makeText(this, message, Toast.LENGTH_LONG).show()
-    }
-
-    private fun testBrowserLocation(spec: AndroidAccountSessionSpec) {
-        val view = mainWebView ?: return
-        if (!ownsMainView(view, spec) || !BrowserLocation.saved(this).enabled) {
-            showConnectorMessage(connectorText("Aktifkan lokasi di pengaturan Multi Muse dahulu.", "Enable location in Multi Muse settings first.", "请先在 Multi Muse 设置中启用位置。"))
-            return
-        }
-        val generation = activeSessionGeneration.get()
-        val key = "__mm_location_test_" + SystemClock.elapsedRealtime()
-        view.evaluateJavascript("""
-            (()=>{window['$key']=null;
-              if(!navigator.geolocation){window['$key']="Geolocation unavailable";return;}
-              navigator.geolocation.getCurrentPosition(p=>{window['$key']=p.coords.latitude+", "+p.coords.longitude;},
-              e=>{window['$key']="Error "+e.code+": "+e.message;},{timeout:8000});})()
-        """.trimIndent(), null)
-        fun poll(remaining: Int) {
-            uiHandler.postDelayed({
-                if (!ownsMainView(view, spec) || generation != activeSessionGeneration.get()) return@postDelayed
-                view.evaluateJavascript("window['$key'] ?? null") { raw ->
-                    if (!ownsMainView(view, spec) || generation != activeSessionGeneration.get()) return@evaluateJavascript
-                    if (raw != null && raw != "null") {
-                        view.evaluateJavascript("delete window['$key']", null)
-                        val result = runCatching { org.json.JSONTokener(raw).nextValue().toString() }.getOrDefault("Invalid result")
-                        AlertDialog.Builder(this@AccountWebActivity)
-                            .setTitle(connectorText("Hasil lokasi browser", "Browser location result", "浏览器位置结果"))
-                            .setMessage(result.take(300))
-                            .setPositiveButton(android.R.string.ok, null).show()
-                    } else if (remaining > 0) poll(remaining - 1)
-                    else {
-                        view.evaluateJavascript("delete window['$key']", null)
-                        showConnectorMessage(connectorText("Uji lokasi belum mendapat hasil. Pastikan izin lokasi diberikan.", "Location test timed out. Allow the site location request.", "位置测试超时，请允许位置访问。"))
-                    }
-                }
-            }, 350L)
-        }
-        poll(40)
     }
 
     private fun offerConnectorBrowser(

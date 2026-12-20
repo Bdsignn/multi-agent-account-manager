@@ -73,7 +73,7 @@ fn icons(page: &Url, html: &str) -> Vec<Url> {
             }
         }
         let score = if rel.split_ascii_whitespace().any(|r| r=="apple-touch-icon" || r=="apple-touch-icon-precomposed") { 0 }
-            else if rel.split_ascii_whitespace().any(|r| r=="icon") { 1 } else { continue };
+            else if rel.split_ascii_whitespace().any(|r| r=="icon" || r=="mask-icon") { 1 } else { continue };
         if !href.is_empty() {
             if let Ok(mut u) = page.join(&href) {
                 u.set_fragment(None);
@@ -90,6 +90,43 @@ fn icons(page: &Url, html: &str) -> Vec<Url> {
         let fallback=result.remove(0); result.truncate(4); result.push(fallback);
     }
     result
+}
+fn manifest_link(page: &Url, html: &str) -> Option<Url> {
+    for tag in LINKS.find_iter(html).take(100) {
+        if !tag.as_str().get(..5).is_some_and(|s| s.eq_ignore_ascii_case("<link")) { continue; }
+        let mut rel = String::new();
+        let mut href = String::new();
+        for a in ATTRS.captures_iter(tag.as_str()) {
+            let value = (2..=4).find_map(|i| a.get(i)).map(|m| m.as_str()).unwrap_or("");
+            match a[1].to_ascii_lowercase().as_str() {
+                "rel" => rel = value.to_ascii_lowercase(),
+                "href" => href = value.replace("&amp;", "&"),
+                _ => {}
+            }
+        }
+        if rel.split_ascii_whitespace().any(|r| r=="manifest") {
+            if let Ok(mut u)=page.join(&href) {
+                u.set_fragment(None);
+                if !href.is_empty() && safe_url(&u) { return Some(u); }
+            }
+        }
+    }
+    None
+}
+fn manifest_icons(page: &Url, bytes: &[u8]) -> Vec<Url> {
+    let Ok(value)=serde_json::from_slice::<serde_json::Value>(bytes) else { return Vec::new(); };
+    let Some(items)=value.get("icons").and_then(|v| v.as_array()) else { return Vec::new(); };
+    let mut icons=Vec::new();
+    for item in items.iter().take(32) {
+        if let Some(src)=item.get("src").and_then(|v| v.as_str()) {
+            if let Ok(mut url)=page.join(src) {
+                url.set_fragment(None);
+                if safe_url(&url) && !icons.contains(&url) { icons.push(url); }
+            }
+        }
+    }
+    icons.truncate(3);
+    icons
 }
 fn image_mime(bytes: &[u8], mime: &str) -> Option<&'static str> {
     if bytes.starts_with(b"\x89PNG\r\n\x1a\n") { return Some("image/png"); }
@@ -110,15 +147,27 @@ async fn discover(mut page: Url) -> Option<String> {
     if !safe_url(&page) { return None; }
     page.set_query(None);
     page.set_fragment(None);
-    let candidates = match fetch(page.clone(), HTML_MAX).await {
-        Some((final_url,html,_)) => icons(&final_url, &String::from_utf8_lossy(&html)),
-        None => vec![page.join("/favicon.ico").ok()?],
+    let (candidates, manifest) = match fetch(page.clone(), HTML_MAX).await {
+        Some((final_url,html,_)) => {
+            let html=String::from_utf8_lossy(&html);
+            (icons(&final_url, &html), manifest_link(&final_url,&html))
+        }
+        None => (vec![page.join("/favicon.ico").ok()?], None),
     };
-    for candidate in candidates {
-        if let Some((_,bytes,mime)) = fetch(candidate,ICON_MAX).await {
-            if let Some(kind) = image_mime(&bytes,&mime) {
-                return Some(format!("data:{kind};base64,{}",STANDARD.encode(&bytes)));
+    async fn fetch_icons(candidates: Vec<Url>) -> Option<String> {
+        for candidate in candidates {
+            if let Some((_,bytes,mime)) = fetch(candidate,ICON_MAX).await {
+                if let Some(kind) = image_mime(&bytes,&mime) {
+                    return Some(format!("data:{kind};base64,{}",STANDARD.encode(&bytes)));
+                }
             }
+        }
+        None
+    }
+    if let Some(icon)=fetch_icons(candidates).await { return Some(icon); }
+    if let Some(url)=manifest {
+        if let Some((url,bytes,_))=fetch(url,64*1024).await {
+            return fetch_icons(manifest_icons(&url,&bytes)).await;
         }
     }
     None
@@ -145,5 +194,12 @@ mod tests {
         let list=icons(&page,r#"<link href="/other.svg" rel="stylesheet"><link rel="shortcut icon" href="assets/ai.svg"><link rel='apple-touch-icon' href='https://cdn.example.org/ai.png'><!--<link rel="icon" href="/hidden">-->"#);
         assert_eq!(list.iter().map(Url::as_str).collect::<Vec<_>>(),vec!["https://cdn.example.org/ai.png","https://example.org/app/assets/ai.svg","https://example.org/favicon.ico"]);
         assert!(image_mime(b"<html>Not an image</html>","text/html").is_none());
+    }
+    #[test] fn manifest_fallback_is_public_only() {
+        let page=Url::parse("https://example.org/app/").unwrap();
+        let manifest=manifest_link(&page,r#"<link rel="manifest" href="/app/site.webmanifest">"#).unwrap();
+        assert_eq!(manifest.as_str(),"https://example.org/app/site.webmanifest");
+        let urls=manifest_icons(&manifest,br#"{"icons":[{"src":"logo.png"},{"src":"http://insecure.example/icon.png"},{"src":"https://127.0.0.1/icon.png"}]}"#);
+        assert_eq!(urls.iter().map(Url::as_str).collect::<Vec<_>>(),vec!["https://example.org/app/logo.png"]);
     }
 }
