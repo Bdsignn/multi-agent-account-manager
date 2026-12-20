@@ -1,22 +1,25 @@
+// Modified for Multi Muse. See NOTICE for attribution and changes.
+import { indonesian } from "./locales/id";
 import { english } from "./locales/en";
 
-export type AppLanguage = "zh-CN" | "en";
+export type AppLanguage = "zh-CN" | "en" | "id";
 
 const LANGUAGE_STORAGE_KEY = "maam_language";
-const translations: Readonly<Record<string, string>> = english;
+
 
 function loadLanguage(): AppLanguage {
   try {
     const saved = localStorage.getItem(LANGUAGE_STORAGE_KEY);
-    if (saved === "zh-CN" || saved === "en") return saved;
+    if (saved === "zh-CN" || saved === "en" || saved === "id") return saved;
   } catch {
   }
-  return /^zh(?:-|$)/i.test(navigator.language) ? "zh-CN" : "en";
+  return "id";
 }
 
 let language = loadLanguage();
+let translations: Readonly<Record<string, string>> = language === "id" ? indonesian : english;
 document.documentElement.lang = language;
-document.title = language === "en" ? "Diehao · AI Account Manager" : "叠号";
+document.title = "Multi Muse";
 
 export function getLanguage(): AppLanguage {
   return language;
@@ -24,8 +27,9 @@ export function getLanguage(): AppLanguage {
 
 export function setLanguage(next: AppLanguage): void {
   language = next;
+  translations = next === "id" ? indonesian : english;
   document.documentElement.lang = next;
-  document.title = next === "en" ? "Diehao · AI Account Manager" : "叠号";
+  document.title = "Multi Muse";
   try {
     localStorage.setItem(LANGUAGE_STORAGE_KEY, next);
   } catch {
@@ -51,12 +55,12 @@ function interpolate(message: string, values: MessageValue[]): string {
 }
 
 export function t(source: string, ...values: MessageValue[]): string {
-  const message = language === "en" && Object.hasOwn(translations, source) ? translations[source] : source;
+  const message = language !== "zh-CN" && Object.hasOwn(translations, source) ? translations[source] : source;
   return interpolate(message, values);
 }
 
 export function tHtml(source: string, ...values: MessageValue[]): string {
-  const message = language === "en" && Object.hasOwn(translations, source) ? escapeHtml(translations[source]) : source;
+  const message = language !== "zh-CN" && Object.hasOwn(translations, source) ? escapeHtml(translations[source]) : source;
   return interpolate(message, values);
 }
 
@@ -516,7 +520,7 @@ const BACKEND_PATTERN_RULES: ReadonlyArray<readonly [RegExp, (...args: string[])
 ];
 
 export function tBackend(source: string): string {
-  if (language !== "en" || !source || !CJK_RE.test(source)) {
+  if (language === "zh-CN" || !source || !CJK_RE.test(source)) {
     return source;
   }
   const trimmed = source.trim();

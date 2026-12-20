@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "叠号",
+  "productName": "Multi Muse",
   "version": "0.9.5",
-  "identifier": "com.ldjx.accountmanager",
+  "identifier": "id.airdropnexgen.multimuse",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",
@@ -17,7 +17,7 @@
   },
   "bundle": {
     "active": true,
-    "shortDescription": "AI 助手账号切换器",
+    "shortDescription": "Pengelola akun dan ruang kerja AI",
     "targets": ["dmg", "nsis"],
     "macOS": {
       "minimumSystemVersion": "14.0"

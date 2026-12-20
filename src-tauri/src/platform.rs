@@ -1,3 +1,4 @@
+// Modified for Multi Muse. See NOTICE for attribution and changes.
 #[cfg(desktop)]
 use std::path::Path;
 #[cfg(desktop)]
@@ -127,7 +128,7 @@ pub fn set_prevent_sleep(enabled: bool) {
           if let Ok(child) = std::process::Command::new("systemd-inhibit")
             .args([
               "--what=idle:sleep",
-              "--who=Diehao",
+              "--who=Multi Muse",
               "--why=Prevent sleep enabled",
               "--mode=block",
               "cat",
@@ -2212,6 +2213,16 @@ pub async fn configure_windows_timezone(
     return Ok(());
   };
   let params_json = serde_json::json!({ "timezoneId": tz }).to_string();
+  windows_emulation(webview, "Emulation.setTimezoneOverride", params_json).await
+}
+
+// Multi Muse: shared transport for the two native WebView2 emulation settings.
+#[cfg(windows)]
+pub(crate) async fn windows_emulation(
+  webview: &tauri::Webview,
+  method: &'static str,
+  params_json: String,
+) -> Result<(), String> {
   let (tx, rx) = tokio::sync::oneshot::channel::<Result<(), String>>();
   let tx_slot = std::sync::Arc::new(std::sync::Mutex::new(Some(tx)));
 
@@ -2230,7 +2241,7 @@ pub async fn configure_windows_timezone(
         }
       };
 
-      let method_w = HSTRING::from("Emulation.setTimezoneOverride");
+      let method_w = HSTRING::from(method);
       let params_w = HSTRING::from(params_json);
       let tx_cb = std::sync::Arc::clone(&tx_slot);
       let handler =
@@ -2238,7 +2249,7 @@ pub async fn configure_windows_timezone(
           let outcome = if err_code.is_ok() {
             Ok(())
           } else {
-            Err(format!("设置 WebView2 时区失败: {err_code:?}"))
+            Err(format!("WebView2 {method}: {err_code:?}"))
           };
           if let Some(sender) = tx_cb.lock().unwrap().take() {
             let _ = sender.send(outcome);
@@ -2250,7 +2261,7 @@ pub async fn configure_windows_timezone(
       let params_ptr = PCWSTR(params_w.as_ptr());
       if let Err(e) = core.CallDevToolsProtocolMethod(method_ptr, params_ptr, &handler) {
         if let Some(sender) = tx_slot.lock().unwrap().take() {
-          let _ = sender.send(Err(format!("调用 WebView2 时区接口失败: {e}")));
+          let _ = sender.send(Err(format!("WebView2 {method}: {e}")));
         }
       }
     })
@@ -2258,8 +2269,8 @@ pub async fn configure_windows_timezone(
 
   match tokio::time::timeout(std::time::Duration::from_secs(3), rx).await {
     Ok(Ok(res)) => res,
-    Ok(Err(_)) => Err("Windows WebView2 时区设置回调中断".to_string()),
-    Err(_) => Err("Windows WebView2 时区设置超时".to_string()),
+    Ok(Err(_)) => Err("WebView2 request interrupted".to_string()),
+    Err(_) => Err("WebView2 timeout".to_string()),
   }
 }
 
@@ -4595,7 +4606,7 @@ fn ensure_cue_callback_scheme_registered(app_data_dir: &Path) -> Result<(), Stri
 
   let relay_dir = app_data_dir.join("cue-relay");
   let _ = std::fs::create_dir_all(&relay_dir);
-  let relay_app = relay_dir.join("叠号.app");
+  let relay_app = relay_dir.join("Multi Muse.app");
   let plist_path = relay_app.join("Contents/Info.plist");
   let marker_path = relay_app.join("Contents/Resources/relay-version");
   if relay_app.exists()
@@ -4638,9 +4649,9 @@ fn ensure_cue_callback_scheme_registered(app_data_dir: &Path) -> Result<(), Stri
   let url_types_json =
     r#"[{"CFBundleURLName":"Cue Auth Callback","CFBundleURLSchemes":["cuedev"]}]"#;
   let plutil_args: [&[&str]; 5] = [
-    &["-replace", "CFBundleIdentifier", "-string", "com.ldjx.accountmanager.cue-relay"],
-    &["-replace", "CFBundleName", "-string", "叠号"],
-    &["-replace", "CFBundleDisplayName", "-string", "叠号"],
+    &["-replace", "CFBundleIdentifier", "-string", "id.airdropnexgen.multimuse.cue-relay"],
+    &["-replace", "CFBundleName", "-string", "Multi Muse"],
+    &["-replace", "CFBundleDisplayName", "-string", "Multi Muse"],
     &["-replace", "LSUIElement", "-bool", "true"],
     &["-replace", "CFBundleURLTypes", "-json", url_types_json],
   ];
@@ -4979,9 +4990,9 @@ where
               return;
             }
             #[cfg(target_os = "android")]
-            let body_html = "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>叠号</title></head><body style=\"font-family:-apple-system,BlinkMacSystemFont,sans-serif;text-align:center;padding:64px 20px;color:#111\"><h3>Hark 授权已完成</h3><p style=\"color:#666;margin-bottom:20px\">正在自动返回「叠号」…</p><a href=\"hark-desktop://oauth-done\" style=\"display:inline-block;padding:10px 22px;background:#07c160;color:#fff;border-radius:8px;text-decoration:none;font-weight:600\">点击返回「叠号」</a><script>try{window.location.replace('hark-desktop://oauth-done');}catch(e){}setTimeout(function(){window.close()},500);</script></body></html>";
+            let body_html = "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Multi Muse</title></head><body style=\"font-family:-apple-system,BlinkMacSystemFont,sans-serif;text-align:center;padding:64px 20px;color:#111\"><h3>Hark 授权已完成</h3><p style=\"color:#666;margin-bottom:20px\">正在自动返回「Multi Muse」…</p><a href=\"hark-desktop://oauth-done\" style=\"display:inline-block;padding:10px 22px;background:#07c160;color:#fff;border-radius:8px;text-decoration:none;font-weight:600\">点击返回「Multi Muse」</a><script>try{window.location.replace('hark-desktop://oauth-done');}catch(e){}setTimeout(function(){window.close()},500);</script></body></html>";
             #[cfg(not(target_os = "android"))]
-            let body_html = "<!doctype html><html><head><meta charset=\"utf-8\"><title>叠号</title></head><body style=\"font-family:-apple-system,BlinkMacSystemFont,sans-serif;text-align:center;padding:64px 20px;color:#111\"><h3>Hark 授权已完成</h3><p style=\"color:#666\">正在返回「叠号」，您可以关闭此页面。</p><script>setTimeout(function(){window.close()},500)</script></body></html>";
+            let body_html = "<!doctype html><html><head><meta charset=\"utf-8\"><title>Multi Muse</title></head><body style=\"font-family:-apple-system,BlinkMacSystemFont,sans-serif;text-align:center;padding:64px 20px;color:#111\"><h3>Hark 授权已完成</h3><p style=\"color:#666\">正在返回「Multi Muse」，您可以关闭此页面。</p><script>setTimeout(function(){window.close()},500)</script></body></html>";
             let resp = format!(
               "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
               body_html.len(),

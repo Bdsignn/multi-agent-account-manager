@@ -1,0 +1,27 @@
+Multi Muse 0.9.5
+Derived from ldjx7/multi-agent-account-manager Community Edition v0.9.5
+https://github.com/ldjx7/multi-agent-account-manager/tree/v0.9.5
+Upstream commit 118c4b7aa588ad9853645565b24e1abde49038c3
+Distributed under Apache-2.0. The original license is included in LICENSE.
+
+Multi Muse changes (December 2026)
+The project owner supplied the Multi Muse monogram. Modified desktop shell, startup,
+icons, language selection, translations, site recognition, provider menu, Windows
+browser location controls, release source and community links in this fork.
+Original contributors retain their copyrights. Other brands belong to their owners.
+
+Additional materials
+* LobeHub Icons 1.107.0, MIT (third-party/lobehub.txt).
+  https://github.com/lobehub/lobe-icons
+* Instinct website icon for service identification, https://app.instinct.com/
+* Country names and coordinates adapted from mledoze/countries, ODbL 1.0.
+  https://github.com/mledoze/countries (third-party/world-countries.txt)
+  The adapted dataset in src/multi/regions.json is available under ODbL 1.0.
+  Region names use Intl.DisplayNames. Selected locations are representative points.
+* Natural Earth 1:50m public domain outlines via world-atlas, simplified and
+  projected to equirectangular SVG paths. https://github.com/topojson/world-atlas
+  See third-party/world-atlas.txt.
+* Windows builds include the upstream sing-box 1.12.24 executable as a separate
+  program. See third-party/sing-box.txt and https://github.com/SagerNet/sing-box/tree/v1.12.24
+* Microsoft WebView2Loader.dll from webview2-com-sys 0.39.0, used with the installed
+  Microsoft Edge WebView2 Runtime. https://github.com/wravery/webview2-rs

@@ -1,3 +1,4 @@
+// Modified for Multi Muse. See NOTICE for attribution and changes.
 use super::*;
 
 impl SessionManager {
@@ -2257,6 +2258,8 @@ impl SessionManager {
     platform::resume_windows_webview(webview);
     #[cfg(windows)]
     platform::configure_windows_timezone(webview, timezone.as_deref()).await?;
+    #[cfg(windows)]
+    crate::browser_location::on_open(webview).await?;
     #[cfg(not(windows))]
     let _ = timezone;
     #[cfg(target_os = "macos")]

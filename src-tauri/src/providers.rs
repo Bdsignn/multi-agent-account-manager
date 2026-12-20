@@ -1,3 +1,4 @@
+// Modified for Multi Muse. See NOTICE for attribution and changes.
 use serde::{Deserialize, Serialize};
 use std::sync::{OnceLock, RwLock};
 use url::Url;
@@ -83,7 +84,7 @@ impl ProviderId {
   pub fn is_builtin(&self) -> bool {
     matches!(
       self.as_str(),
-      "muse" | "hark" | "cue" | "xiaodou" | "dot" | "gemini" | "instinct" | "grok"
+      "muse" | "hark" | "cue" | "xiaodou" | "dot" | "gemini" | "instinct" | "grok" | "chatgpt"
     )
   }
 
@@ -210,11 +211,14 @@ pub fn builtin_provider_specs() -> Vec<ProviderSpec> {
         "idmsa.apple.com".to_string(),
       ],
     },
+    // Keep the general ChatGPT site separate from the existing Dot integration.
+    builtin_web_provider("chatgpt", "ChatGPT", "https://chatgpt.com/",
+      &["chatgpt.com", "openai.com", "accounts.google.com", "appleid.apple.com", "login.live.com"]),
     builtin_web_provider("instinct", "Instinct", "https://app.instinct.com/", &["instinct.com"]),
     builtin_web_provider(
       "grok",
-      "Grok Bot",
-      "https://x.com/i/chat",
+      "Grok",
+      "https://grok.com/",
       &[
         "x.com", "twitter.com", "grok.com", "x.ai", "cursor.com", "accounts.google.com",
         "appleid.apple.com", "idmsa.apple.com", "github.com",
@@ -363,7 +367,7 @@ pub fn builtin_provider_specs() -> Vec<ProviderSpec> {
         name: "Gemini · Google".to_string(),
         short_name: "Gemini".to_string(),
         enabled: true,
-        status_text: "暂未支持".to_string(),
+        status_text: "已启用".to_string(),
         entry_url: "https://gemini.google.com/app".to_string(),
         homepage_url: "https://gemini.google.com/app".to_string(),
         callback_origins: vec!["https://gemini.google.com".to_string()],

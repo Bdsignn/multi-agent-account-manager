@@ -1,7 +1,17 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
-  <rect x="20" y="20" width="472" height="472" rx="112" fill="#1556E8" />
-  <rect x="127" y="130" width="302" height="210" rx="36" fill="#65DED0" />
-  <rect x="83" y="172" width="302" height="210" rx="36" fill="#F7FAFF" />
-  <circle cx="234" cy="247" r="33" fill="#1556E8" />
-  <path d="M 167 333 C 167 308 190 290 220 290 H 248 C 278 290 301 308 301 333 Q 301 342 292 342 H 176 Q 167 342 167 333 Z" fill="#1556E8" />
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" xmlns:xlink="http://www.w3.org/1999/xlink" width="4096" height="3036" viewBox="144 278 966 716">
+<title>Muse Multi</title>
+<defs><linearGradient id="royal" gradientUnits="userSpaceOnUse" x1="326" y1="277" x2="245" y2="994">
+      <stop stop-color="#2563EB"/>
+      <stop offset="1" stop-color="#1953DC"/>
+    </linearGradient>
+    <linearGradient id="azure" gradientUnits="userSpaceOnUse" x1="893" y1="278" x2="617" y2="847">
+      <stop stop-color="#3B82F6"/>
+      <stop offset="1" stop-color="#337DF3"/>
+    </linearGradient></defs>
+<path fill="url(#royal)" d="M144 938 V520 C144 470 162 431 194 392 L248 327 C275 294 307 278 349 278 C391 278 423 294 450 327 L627 546 L629 548 L506 700.091 L313 472 C282 437 242 431 207 452 L346 611.068 V844.173 L345 843 V938 A56 56 0 0 1 289 994 H200 A56 56 0 0 1 144 938 Z"/>
+<path fill="url(#azure)" d="M345 609.92357 L678 991 Q679.866 993.177 681.7322 994 H516 C483 994 463 981 443 958 L345 843 Z"/>
+<path fill="url(#azure)" d="M686.2678 994 Q688.134 993.177 690 991 L842 820 L844 820 V994 Z"/>
+<path fill="url(#azure)" d="M627.262 545.6755 L804 327 C831 294 863 278 905 278 C947 278 979 294 1006 327 L1060 392 C1092 431 1110 470 1110 520 V543 L842 594 L632 849 L497.87833 690.49255 L506 697Z"/>
+<path fill="#94A3B8" d="M842 594 L940 475 C960 451 982 440 1010 440 C1053 440 1097 471 1109.57 503.9 Q1110 511 1110 520 V543 L842 823 Z"/>
+<path fill="#475569" d="M842 820 L1110 540 V938 A56 56 0 0 1 1054 994 H842 Z"/>
 </svg>

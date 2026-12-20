@@ -1,0 +1,26 @@
+MULTI MUSE 0.9.5  |  Windows x64
+
+Paket portabel
+Ekstrak seluruh ZIP. Jalankan Multi Muse.exe di folder hasil ekstraksi.
+Biarkan WebView2Loader.dll dan sing-box.exe di samping program utama.
+
+Paket instalasi
+Buka pintasan Multi Muse dari menu Start atau desktop.
+
+Keduanya membutuhkan Microsoft Edge WebView2 Runtime.
+https://developer.microsoft.com/microsoft-edge/webview2/
+Build komunitas ini belum ditandatangani secara digital.
+Data akun disimpan per pengguna Windows, terpisah dari folder aplikasi.
+Jangan bagikan data profil, cookie, atau berkas cadangan pribadi.
+
+Gunakan + untuk menambah akun atau situs AI. Nama dan logo otomatis
+tersedia untuk 18 layanan. Situs lain menggunakan nama domain dan inisial.
+Lokasi browser tersedia melalui + atau Pengaturan. Pilih wilayah lalu
+tekan Aktifkan lokasi. Izin lokasi tetap dikelola browser dan situs.
+Berlaku sampai aplikasi benar-benar keluar. IP dan GPS Windows tetap.
+
+Kode sumber dan lisensi
+https://github.com/Bdsignn/multi-agent-account-manager
+https://github.com/SagerNet/sing-box/tree/v1.12.24
+Lihat LICENSE, NOTICE, dan folder third-party.
+Komunitas https://t.me/airdropnexgenid

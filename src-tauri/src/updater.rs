@@ -1,3 +1,4 @@
+// Modified for Multi Muse. See NOTICE for attribution and changes.
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -7,11 +8,11 @@ use tauri::Emitter;
 use url::Url;
 
 const LATEST_MANIFEST_URL: &str =
-  "https://github.com/ldjx7/multi-agent-account-manager/releases/latest/download/latest.json";
+  "https://github.com/Bdsignn/multi-agent-account-manager/releases/latest/download/latest.json";
 const GITHUB_LATEST_API_URL: &str =
-  "https://api.github.com/repos/ldjx7/multi-agent-account-manager/releases/latest";
+  "https://api.github.com/repos/Bdsignn/multi-agent-account-manager/releases/latest";
 const RELEASES_PAGE_URL: &str =
-  "https://github.com/ldjx7/multi-agent-account-manager/releases";
+  "https://github.com/Bdsignn/multi-agent-account-manager/releases";
 const RAW_SERVER_URL: &str = match option_env!("DIEHAO_SERVER_URL") {
   Some(v) => v,
   None => "",
@@ -24,16 +25,6 @@ fn is_allowed_http_loopback(url: &Url) -> bool {
       .is_some_and(|h| h.eq_ignore_ascii_case("127.0.0.1") || h.eq_ignore_ascii_case("localhost"))
 }
 
-fn server_releases_url() -> Option<String> {
-  let clean = RAW_SERVER_URL.trim().trim_end_matches('/');
-  let parsed = Url::parse(clean).ok()?;
-  if parsed.scheme() == "https" || is_allowed_http_loopback(&parsed) {
-    Some(format!("{clean}/v1/releases/latest"))
-  } else {
-    None
-  }
-}
-
 fn server_thanks_url() -> Option<String> {
   let clean = RAW_SERVER_URL.trim().trim_end_matches('/');
   let parsed = Url::parse(clean).ok()?;
@@ -42,17 +33,6 @@ fn server_thanks_url() -> Option<String> {
   } else {
     None
   }
-}
-
-fn is_allowed_server_host(host: &str) -> bool {
-  let clean = RAW_SERVER_URL.trim();
-  if clean.is_empty() {
-    return false;
-  }
-  Url::parse(clean)
-    .ok()
-    .and_then(|u| u.host_str().map(|h| h.eq_ignore_ascii_case(host)))
-    .unwrap_or(false)
 }
 
 static UPDATE_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
@@ -202,22 +182,13 @@ fn is_newer_version(current: &str, latest: &str) -> bool {
   c.is_prerelease && !l.is_prerelease
 }
 
-fn is_allowed_github_host(host: &str) -> bool {
-  let lower = host.to_ascii_lowercase();
-  lower == "github.com"
-    || lower.ends_with(".github.com")
-    || lower == "githubusercontent.com"
-    || lower.ends_with(".githubusercontent.com")
-}
-
+// Multi Muse releases must come from the selected fork, never the upstream app.
 fn validate_download_url(raw: &str) -> Result<Url, String> {
-  let parsed = Url::parse(raw.trim()).map_err(|_| "无效的更新包下载地址".to_string())?;
-  if parsed.scheme() != "https" && !is_allowed_http_loopback(&parsed) {
-    return Err("仅允许通过 HTTPS 下载更新包".to_string());
-  }
-  let host = parsed.host_str().ok_or_else(|| "更新地址缺少主机名".to_string())?;
-  if !is_allowed_github_host(host) && !is_allowed_server_host(host) {
-    return Err(format!("不支持的更新源主机: {host}"));
+  let parsed = Url::parse(raw.trim()).map_err(|_| "Invalid Multi Muse release URL".to_string())?;
+  if parsed.scheme() != "https" || parsed.host_str() != Some("github.com")
+    || parsed.port().is_some() || !parsed.username().is_empty() || parsed.password().is_some()
+    || !parsed.path().to_ascii_lowercase().starts_with("/bdsignn/multi-agent-account-manager/releases/download/") {
+    return Err("Only Multi Muse release assets are supported".to_string());
   }
   Ok(parsed)
 }
@@ -398,23 +369,7 @@ fn manifest_to_update_result(
 pub async fn check_for_updates(app: &AppHandle) -> Result<UpdateCheckResult, String> {
   let current_version = app.package_info().version.to_string();
   let platform_key = crate::platform::current_platform_name();
-  let user_agent = format!("multi-agent-account-manager/{current_version}");
-
-  if let Some(srv_url) = server_releases_url() {
-    if let Ok((200..=299, body)) =
-      fetch_text_with_status(app, &srv_url, &user_agent, Some("application/json")).await
-    {
-      if let Ok(val) = serde_json::from_str::<serde_json::Value>(&body) {
-        let manifest_val = val.get("manifest").cloned().unwrap_or(val);
-        if let Ok(manifest) = serde_json::from_value::<LatestManifest>(manifest_val) {
-          if let Some(res) = manifest_to_update_result(app, &current_version, platform_key, manifest)
-          {
-            return Ok(res);
-          }
-        }
-      }
-    }
-  }
+  let user_agent = format!("Multi-Muse/{current_version}");
 
   if let Ok((200..=299, body)) =
     fetch_text_with_status(app, LATEST_MANIFEST_URL, &user_agent, Some("application/json")).await
@@ -899,7 +854,7 @@ pub async fn download_and_install_update(
   let validated_url = validate_download_url(&req.download_url)?;
   let _guard = UpdateLockGuard::try_acquire()?;
   let current_version = app.package_info().version.to_string();
-  let user_agent = format!("multi-agent-account-manager/{current_version}");
+  let user_agent = format!("Multi-Muse/{current_version}");
   let fallback_name = default_filename_for_platform(&req.version, validated_url.as_str());
   let filename = sanitize_filename(req.filename.as_deref(), &fallback_name);
 
@@ -1001,69 +956,6 @@ pub async fn open_external_url(app: &AppHandle, raw_url: &str) -> Result<(), Str
   }
 }
 
-const COMMUNITY_QR_JSON_URL: &str =
-  "https://raw.githubusercontent.com/ldjx7/multi-agent-account-manager/main/community.json";
-const COMMUNITY_DISCUSSIONS_URL: &str =
-  "https://github.com/ldjx7/multi-agent-account-manager/discussions";
-const COMMUNITY_TELEGRAM_URL: &str = "https://t.me/+MvesIGdQFGxiODk9";
-const MAX_QR_IMAGE_BYTES: usize = 2 * 1024 * 1024;
-static COMMUNITY_QR_CACHE: tokio::sync::OnceCell<
-  tokio::sync::Mutex<Option<(std::time::Instant, CommunityQrInfo)>>,
-> = tokio::sync::OnceCell::const_new();
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct CommunityQrInfo {
-  pub title: String,
-  pub subtitle: String,
-  pub qr_data_url: Option<String>,
-  pub wechat_qr_data_url: Option<String>,
-  pub qr2_data_url: Option<String>,
-  pub wechat_qr2_data_url: Option<String>,
-  pub wechat_id: String,
-  pub qq_group2: String,
-  pub telegram_url: String,
-  pub group_tip: String,
-  pub github_url: String,
-  pub updated_at: Option<String>,
-  pub source: String,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct RemoteCommunityConfig {
-  title: Option<String>,
-  subtitle: Option<String>,
-  qr_url: Option<String>,
-  wechat_qr_url: Option<String>,
-  qr_url2: Option<String>,
-  wechat_qr_url2: Option<String>,
-  wechat_id: Option<String>,
-  qq_group2: Option<String>,
-  telegram_url: Option<String>,
-  group_tip: Option<String>,
-  github_url: Option<String>,
-  updated_at: Option<String>,
-}
-
-fn fallback_community_qr() -> CommunityQrInfo {
-  CommunityQrInfo {
-    title: "加入「叠号」AI交流群".to_string(),
-    subtitle: "问题反馈 · 许愿新 AI 平台适配 · 交流多账号玩法".to_string(),
-    qr_data_url: None,
-    wechat_qr_data_url: None,
-    qr2_data_url: None,
-    wechat_qr2_data_url: None,
-    wechat_id: "1134249277".to_string(),
-    qq_group2: "1130656944".to_string(),
-    telegram_url: COMMUNITY_TELEGRAM_URL.to_string(),
-    group_tip: "1群已满可加2群：QQ 2群 1130656944 / 1群 1134249277，或扫码加入微信群 / Telegram 群组。".to_string(),
-    github_url: COMMUNITY_DISCUSSIONS_URL.to_string(),
-    updated_at: None,
-    source: "fallback".to_string(),
-  }
-}
-
 fn detect_qr_mime(content_type: Option<&str>, bytes: &[u8]) -> Option<&'static str> {
   if let Some(ct) = content_type {
     let lower = ct.to_ascii_lowercase();
@@ -1090,127 +982,6 @@ fn detect_qr_mime(content_type: Option<&str>, bytes: &[u8]) -> Option<&'static s
     return Some("image/webp");
   }
   None
-}
-
-async fn fetch_qr_image_data_url(
-  client: &reqwest::Client,
-  raw_url: Option<String>,
-) -> Option<String> {
-  let qr_url_raw = raw_url.map(|s| s.trim().to_string()).filter(|s| !s.is_empty())?;
-  let qr_url = Url::parse(&qr_url_raw).ok()?;
-  if qr_url.scheme() != "https" {
-    return None;
-  }
-  let img_resp = client.get(qr_url).send().await.ok()?;
-  if !img_resp.status().is_success() {
-    return None;
-  }
-  let ct = img_resp
-    .headers()
-    .get(reqwest::header::CONTENT_TYPE)
-    .and_then(|v| v.to_str().ok())
-    .map(|s| s.to_string());
-  let bytes = img_resp.bytes().await.ok()?;
-  if bytes.is_empty() || bytes.len() > MAX_QR_IMAGE_BYTES {
-    return None;
-  }
-  let mime = detect_qr_mime(ct.as_deref(), &bytes)?;
-  use base64::Engine as _;
-  let encoded = base64::engine::general_purpose::STANDARD.encode(&bytes);
-  Some(format!("data:{mime};base64,{encoded}"))
-}
-
-async fn load_remote_community_qr() -> Result<CommunityQrInfo, String> {
-  let config_url = std::env::var("MAAM_COMMUNITY_QR_URL")
-    .ok()
-    .map(|v| v.trim().to_string())
-    .filter(|v| !v.is_empty())
-    .unwrap_or_else(|| COMMUNITY_QR_JSON_URL.to_string());
-  let parsed = Url::parse(&config_url).map_err(|_| "无效的交流群配置地址".to_string())?;
-  if parsed.scheme() != "https" {
-    return Err("仅支持 HTTPS 远程配置".to_string());
-  }
-
-  let client = build_http_client(&format!("multi-agent-account-manager/{}", env!("CARGO_PKG_VERSION")), 5)?;
-  let resp = client
-    .get(parsed)
-    .send()
-    .await
-    .map_err(|e| format!("拉取交流群配置失败: {e}"))?;
-  if !resp.status().is_success() {
-    return Err(format!("拉取交流群配置返回 {}", resp.status()));
-  }
-  let cfg = resp
-    .json::<RemoteCommunityConfig>()
-    .await
-    .map_err(|e| format!("解析交流群配置失败: {e}"))?;
-
-  let mut info = fallback_community_qr();
-  if let Some(v) = cfg.title.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
-    info.title = v;
-  }
-  if let Some(v) = cfg.subtitle.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
-    info.subtitle = v;
-  }
-  if let Some(v) = cfg.wechat_id.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
-    info.wechat_id = v;
-  }
-  if let Some(v) = cfg.qq_group2.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
-    info.qq_group2 = v;
-  }
-  if let Some(v) = cfg
-    .telegram_url
-    .map(|s| s.trim().to_string())
-    .filter(|s| Url::parse(s).is_ok_and(|u| u.scheme() == "https"))
-  {
-    info.telegram_url = v;
-  }
-  if let Some(v) = cfg.group_tip.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
-    info.group_tip = v;
-  }
-  if let Some(v) = cfg
-    .github_url
-    .map(|s| s.trim().to_string())
-    .filter(|s| Url::parse(s).is_ok_and(|u| u.scheme() == "https"))
-  {
-    info.github_url = v;
-  }
-  info.updated_at = cfg.updated_at.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
-
-  let (qr_data_url, wechat_qr_data_url, qr2_data_url, wechat_qr2_data_url) = tokio::join!(
-    fetch_qr_image_data_url(&client, cfg.qr_url),
-    fetch_qr_image_data_url(&client, cfg.wechat_qr_url),
-    fetch_qr_image_data_url(&client, cfg.qr_url2),
-    fetch_qr_image_data_url(&client, cfg.wechat_qr_url2)
-  );
-  info.qr_data_url = qr_data_url;
-  info.wechat_qr_data_url = wechat_qr_data_url;
-  info.qr2_data_url = qr2_data_url;
-  info.wechat_qr2_data_url = wechat_qr2_data_url;
-  info.source = "remote".to_string();
-  Ok(info)
-}
-
-pub async fn fetch_community_qr(force: bool) -> Result<CommunityQrInfo, String> {
-  let cache_lock = COMMUNITY_QR_CACHE
-    .get_or_init(|| async { tokio::sync::Mutex::new(None) })
-    .await;
-  if !force {
-    let guard = cache_lock.lock().await;
-    if let Some((fetched_at, ref cached)) = *guard {
-      if fetched_at.elapsed() < std::time::Duration::from_secs(600) {
-        return Ok(cached.clone());
-      }
-    }
-  }
-
-  let info = match load_remote_community_qr().await {
-    Ok(remote) => remote,
-    Err(_) => fallback_community_qr(),
-  };
-  let mut guard = cache_lock.lock().await;
-  *guard = Some((std::time::Instant::now(), info.clone()));
-  Ok(info)
 }
 
 const SPECIAL_THANKS_JSON_URL: &str =
@@ -1394,7 +1165,7 @@ fn build_thanks_base(cfg: &RemoteThanksConfig, source: &str) -> SpecialThanksInf
       .as_deref()
       .map(str::trim)
       .filter(|s| !s.is_empty())
-      .unwrap_or("感谢每一位赞赏与支持「叠号」的朋友")
+      .unwrap_or("感谢每一位赞赏与支持「Multi Muse」的朋友")
       .to_string(),
     footer_tip: cfg
       .footer_tip

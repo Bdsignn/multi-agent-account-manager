@@ -1,0 +1,86 @@
+// Multi Muse • Optional, process-local browser location for account pages.
+// No OS setting, permissions, proxy or remote login data is modified.
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Webview};
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct Location {
+  country: String,
+  latitude: f64,
+  longitude: f64,
+}
+
+fn manager_only(view: &Webview) -> Result<(), String> {
+  if view.label() != "manager" {
+    return Err("Manager only".into());
+  }
+  Ok(())
+}
+
+#[cfg(windows)]
+static ACTIVE: tokio::sync::Mutex<Option<Location>> = tokio::sync::Mutex::const_new(None);
+
+#[cfg(windows)]
+async fn apply(view: &Webview, point: Option<&Location>) -> Result<(), String> {
+  let (method, params) = match point {
+    Some(p) => ("Emulation.setGeolocationOverride", serde_json::json!({
+      "latitude": p.latitude, "longitude": p.longitude, "accuracy": 100.0
+    }).to_string()),
+    None => ("Emulation.clearGeolocationOverride", "{}".to_owned()),
+  };
+  crate::platform::windows_emulation(view, method, params).await
+}
+
+// Serialize view creation with changes made while another tab is still opening.
+#[cfg(windows)]
+pub(crate) async fn on_open(view: &Webview) -> Result<(), String> {
+  let state = ACTIVE.lock().await;
+  if state.is_some() { apply(view, state.as_ref()).await?; }
+  Ok(())
+}
+
+#[tauri::command]
+pub(crate) async fn browser_location(webview: Webview) -> Result<Option<Location>, String> {
+  manager_only(&webview)?;
+  #[cfg(windows)]
+  { Ok(ACTIVE.lock().await.clone()) }
+  #[cfg(not(windows))]
+  { Ok(None) }
+}
+
+#[tauri::command]
+pub(crate) async fn set_browser_location(
+  app: AppHandle, webview: Webview, location: Option<Location>
+) -> Result<usize, String> {
+  manager_only(&webview)?;
+  #[cfg(not(windows))]
+  { let _ = (app, location); Err("Windows WebView2 only".into()) }
+  #[cfg(windows)]
+  {
+    use tauri::Manager;
+    if let Some(p) = &location {
+      if p.country.len() != 2 || !p.country.bytes().all(|c| c.is_ascii_uppercase())
+        || !(-90.0..=90.0).contains(&p.latitude) || !(-180.0..=180.0).contains(&p.longitude) {
+        return Err("Invalid location".into());
+      }
+    }
+    let mut current = ACTIVE.lock().await;
+    let mut changed: Vec<Webview> = Vec::new();
+    for (label, view) in app.webviews() {
+      if !label.strip_prefix("account-").is_some_and(|num| num.parse::<u64>().is_ok()) { continue; }
+      if let Err(err) = apply(&view, location.as_ref()).await {
+        if app.get_webview(&label).is_none() { continue; }
+        changed.push(view);
+        let mut rollback_ok = true;
+        for old in &changed {
+          if apply(old, current.as_ref()).await.is_err() { rollback_ok = false; }
+        }
+        return Err(if rollback_ok {err} else {format!("{err}. Restart Multi Muse to reset all locations.")});
+      }
+      changed.push(view);
+    }
+    *current = location;
+    Ok(changed.len())
+  }
+}

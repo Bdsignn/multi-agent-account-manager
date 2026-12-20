@@ -1,3 +1,4 @@
+// Modified for Multi Muse. See NOTICE for attribution and changes.
 const APP_COMMANDS: &[&str] = &[
   "get_manager_state",
   "select_provider",
@@ -112,7 +113,8 @@ const APP_COMMANDS: &[&str] = &[
   "reset_site_adapter_overrides",
   "check_for_updates",
   "download_and_install_update",
-  "get_community_qr",
+  "browser_location",
+  "set_browser_location",
   "get_special_thanks",
   "window_control",
   "open_external_url",
