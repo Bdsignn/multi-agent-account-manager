@@ -5,34 +5,24 @@ on:
       - android-downloads-0.9.5
     paths:
       - .github/workflows/publish-android-0.9.5.yml
-      - android-release/**
 permissions:
   contents: read
 jobs:
   publish:
     if: github.repository == 'Bdsignn/multi-agent-account-manager'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 5
     permissions:
       contents: write
     steps:
-      - name: Checkout Android release files
-        uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - name: Assemble and verify the original signed APK
+      - name: Verify existing signed APK and promote release
         shell: bash
-        run: |
-          cat android-release/Multi-Muse-0.9.5-Android-arm64.apk.part-* > 'Multi-Muse-0.9.5-Android-arm64.apk'
-          sha256sum -c android-release/SHA256SUMS.txt
-      - name: Publish the test-signed APK
         env:
           GH_TOKEN: ${{ github.token }}
-        shell: bash
         run: |
-          gh release create android-v0.9.5 'Multi-Muse-0.9.5-Android-arm64.apk' android-release/SHA256SUMS.txt \
-            --repo 'Bdsignn/multi-agent-account-manager' \
-            --target '5e0d8945a9ca29b4fa5947cdce3cd3272b521a29' \
-            --title 'Multi Muse 0.9.5 — Android ARM64' \
-            --notes 'Android 7.0+ (ARM64). Original signed build. Test signing certificate; installation on physical devices has not yet been tested. SHA-256 checksum is provided.' \
-            --prerelease
+          set -euo pipefail
+          gh api 'repos/Bdsignn/multi-agent-account-manager/releases/tags/android-v0.9.5' |
+            jq -e 'any(.assets[]; .name == "Multi-Muse-0.9.5-Android-arm64.apk" and .size == 22019239 and .digest == "sha256:40e729af7a73acb83dc955514da788364ea8f06f3baf4a1bd1ae519ea7bc865a")'
+          gh release edit 'android-v0.9.5' --repo 'Bdsignn/multi-agent-account-manager' --draft=false --prerelease=false --latest --verify-tag
+          gh api 'repos/Bdsignn/multi-agent-account-manager/releases/latest' |
+            jq -e '.tag_name == "android-v0.9.5" and .draft == false and .prerelease == false and any(.assets[]; .name == "Multi-Muse-0.9.5-Android-arm64.apk" and .size == 22019239 and .digest == "sha256:40e729af7a73acb83dc955514da788364ea8f06f3baf4a1bd1ae519ea7bc865a")'
