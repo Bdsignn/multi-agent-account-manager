@@ -2084,8 +2084,8 @@ class AccountWebActivity : AppCompatActivity() {
                     }
                     return
                 }
-                if (firstParty) BrowserLocation.onPage(view)
-                if (ConnectorOAuth.isCallback(url) && url != null &&
+                if (firstParty && !popupAuthScope.isActive()) BrowserLocation.onPage(view)
+                if (ConnectorOAuth.isCallback(url) &&
                     AccountSessionCoordinator.hostMatchesAllowed(Uri.parse(url), spec.allowedHosts)) {
                     popupSawCallback = true
                 }
@@ -2113,7 +2113,7 @@ class AccountWebActivity : AppCompatActivity() {
                     return
                 }
                 if (connectorReturn.isPending()) return
-                if (firstParty) {
+                if (firstParty && !popupAuthScope.isActive()) {
                     BrowserLocation.attach(view)
                     BrowserLocation.onPage(view)
                 }
@@ -2712,6 +2712,7 @@ class AccountWebActivity : AppCompatActivity() {
         }
         val downloadHint = shouldInterceptUrlAsDownload(uri, checkExtension = request.isRedirect || !allowed || isPopup)
         val probeAttachment = !allowed && !isPopup && !downloadHint &&
+            !ConnectorOAuth.hasAuthorizationParameters(raw) &&
             ConnectorOAuth.httpsUrl(raw) != null && request.method == "GET" && request.hasGesture() && sourceTrusted
         if (downloadHint || probeAttachment) {
             handleDownloadRequest(view, spec, raw, view.settings.userAgentString, null, null, isPopup, probeAttachment)

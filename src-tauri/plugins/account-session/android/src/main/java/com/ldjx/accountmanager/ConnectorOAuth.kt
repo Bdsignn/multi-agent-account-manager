@@ -112,6 +112,12 @@ internal object ConnectorOAuth {
             (isGoogle(raw) && path.startsWith("/signin/oauth"))
     }
 
+    fun hasAuthorizationParameters(raw: String?): Boolean {
+        val uri = httpsUrl(raw) ?: return false
+        return isCallback(raw) || names(uri).any { it in setOf("client_id", "state", "redirect_uri",
+            "code_challenge", "response_type", "client_secret", "token", "access_token", "id_token") }
+    }
+
     /** Only an initial OAuth navigation is passed to a real browser or scoped popup.
      * We never capture/replay a completion URL, modify state, share cookies, or read tokens.
      */
