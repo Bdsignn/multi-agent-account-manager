@@ -1,0 +1,33 @@
+name: Publish Multi Muse Android 0.9.6
+on:
+  push:
+    branches: [android-downloads-0.9.6]
+    paths: [.github/workflows/publish-android-0.9.6.yml]
+permissions: {}
+jobs:
+  publish:
+    if: github.repository == 'Bdsignn/multi-agent-account-manager' && github.ref == 'refs/heads/android-downloads-0.9.6'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout verified release parts
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Assemble and verify exact signed APK
+        shell: bash
+        run: |
+          cat android-release/Multi-Muse-0.9.6-Android-arm64.apk.part-* > 'Multi-Muse-0.9.6-Android-arm64.apk'
+          echo 'd7cb6b23507c28a908e9c2fcf2e722ab68d82cce9585f798d4c76a3e7532700d  Multi-Muse-0.9.6-Android-arm64.apk' | sha256sum -c -
+          sha256sum -c android-release/SHA256SUMS.txt
+      - name: Create user-approved public Android release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          gh release create 'android-v0.9.6' 'Multi-Muse-0.9.6-Android-arm64.apk' android-release/SHA256SUMS.txt \
+            --repo 'Bdsignn/multi-agent-account-manager' --target '8549525c2d1d6b1c5ae86df707b43628ae4a6688' --latest \
+            --title 'Multi Muse 0.9.6 — Android Connector Update' \
+            --notes 'Perbaikan navigasi OAuth connector Android, fallback browser dan refresh status saat kembali. 52 pemeriksaan kebijakan OAuth dan 6 tes regresi lulus. Android 7.0+ ARM64; sertifikat pengujian sama dengan 0.9.5. Belum teruji pada HP fisik atau akun OAuth produksi. Status koneksi ditentukan layanan.'
