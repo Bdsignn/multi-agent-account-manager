@@ -1,0 +1,33 @@
+name: Publish Multi Muse Android 0.9.8
+on:
+  push:
+    branches: [android-downloads-0.9.8]
+    paths: [.github/workflows/publish-android-0.9.8.yml]
+permissions: {}
+jobs:
+  publish:
+    if: github.repository == 'Bdsignn/multi-agent-account-manager' && github.ref == 'refs/heads/android-downloads-0.9.8'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout verified release parts
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Assemble and verify exact signed APK
+        shell: bash
+        run: |
+          cat android-release/Multi-Muse-0.9.8-Android-arm64.apk.part-* > 'Multi-Muse-0.9.8-Android-arm64.apk'
+          echo '2aa363177e6b483a7323061e025951ed4f6ef2413099d155cf9782984a8e8504  Multi-Muse-0.9.8-Android-arm64.apk' | sha256sum -c -
+          sha256sum -c android-release/SHA256SUMS.txt
+      - name: Create user-approved public Android release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          gh release create 'android-v0.9.8' 'Multi-Muse-0.9.8-Android-arm64.apk' android-release/SHA256SUMS.txt android-release/latest.json \
+            --repo 'Bdsignn/multi-agent-account-manager' --target 'bc8e654f7762a62b176f46aa2c0faaf86b8f1dc0' --latest \
+            --title 'Multi Muse 0.9.8 — Upstream Sync, Connectors, Icons & Location' \
+            --notes 'Upstream v0.9.6 synced. Async connector popups, browser-owned Google/GitHub authorization, automatic refresh, website logos, app-only location search. 64 OAuth checks, 11 JS tests and 4 Rust policy tests passed; real account consent still requires verification. Android 7.0+ ARM64, signed with the same test certificate as the previous release. External browser sessions and IP/GPS remain separate.'

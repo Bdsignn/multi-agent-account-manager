@@ -1,0 +1,13 @@
+{
+  "version": "0.9.8",
+  "notes": "Upstream v0.9.6 synced. Async connector popups, browser-owned Google/GitHub authorization, automatic refresh, website logos, app-only location search. 64 OAuth checks, 11 JS tests and 4 Rust policy tests passed; real account consent still requires verification.",
+  "release_page_url": "https://github.com/Bdsignn/multi-agent-account-manager/releases/tag/android-v0.9.8",
+  "platforms": {
+    "android": {
+      "url": "https://github.com/Bdsignn/multi-agent-account-manager/releases/download/android-v0.9.8/Multi-Muse-0.9.8-Android-arm64.apk",
+      "sha256": "2aa363177e6b483a7323061e025951ed4f6ef2413099d155cf9782984a8e8504",
+      "filename": "Multi-Muse-0.9.8-Android-arm64.apk",
+      "size": 22695079
+    }
+  }
+}
