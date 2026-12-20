@@ -1,6 +1,7 @@
 package com.ldjx.accountmanager
 
 import java.net.URI
+import java.net.URLDecoder
 import java.util.Locale
 
 /** Routing only. Never reads, copies or exchanges authorization codes, cookies or tokens. */
@@ -11,14 +12,6 @@ internal object ConnectorOAuth {
             it.scheme.equals("https", true) && !it.host.isNullOrBlank() &&
                 it.rawUserInfo == null && (it.port == -1 || it.port == 443)
         }
-    }
-
-    // Start a fresh transaction in the browser. Never hand off WebView-generated state,
-    // PKCE data, query parameters, fragments or one-use callback URLs.
-    fun freshEntry(raw: String?): String? {
-        val uri = httpsUrl(raw) ?: return null
-        if (isAuthorization(raw) || isCallback(raw)) return null
-        return URI("https", null, uri.host, -1, "/", null, null).toASCIIString()
     }
 
     fun hostMatches(host: String?, domain: String): Boolean {
@@ -33,40 +26,111 @@ internal object ConnectorOAuth {
         raw?.let { runCatching { URI(it).host }.getOrNull() }, "accounts.google.com",
     )
 
-    private fun names(uri: URI): Set<String> = uri.rawQuery.orEmpty().split('&')
-        .map { it.substringBefore('=').lowercase(Locale.ROOT) }.toSet()
+    private fun decode(raw: String): String? =
+        runCatching { URLDecoder.decode(raw, "UTF-8") }.getOrNull()
 
-    private val authorizationHosts = setOf(
-        "login.microsoftonline.com", "login.microsoft.com", "login.live.com",
-        "github.com", "slack.com", "dropbox.com", "notion.so", "notion.com",
-        "auth.atlassian.com", "account.box.com", "accounts.spotify.com", "discord.com",
-        "linkedin.com", "salesforce.com", "zoom.us", "okta.com", "auth0.com",
-        "gitlab.com", "bitbucket.org", "x.com", "twitter.com", "appleid.apple.com",
+    private fun fields(uri: URI): List<Pair<String, String>> = uri.rawQuery.orEmpty()
+        .split('&').filter { it.isNotEmpty() }.mapNotNull {
+            val key = decode(it.substringBefore('='))?.lowercase(Locale.ROOT) ?: return@mapNotNull null
+            val value = decode(it.substringAfter('=', "")) ?: return@mapNotNull null
+            key to value
+        }
+
+    private fun names(uri: URI): Set<String> = fields(uri).map { it.first }.toSet()
+
+    // Only recognised official authorization domains may extend the *one popup* policy.
+    // A group also lists legitimate sign-in/consent companion hosts. No broad wildcard
+    // is added to the account allowlist and no native bridge is exposed on these pages.
+    private val groups = listOf(
+        setOf("github.com", "www.github.com"),
+        setOf("slack.com", "app.slack.com", "www.slack.com"),
+        setOf("notion.so", "www.notion.so", "api.notion.com", "notion.com", "www.notion.com"),
+        setOf("dropbox.com", "www.dropbox.com"),
+        setOf("auth.atlassian.com", "id.atlassian.com"),
+        setOf("account.box.com", "app.box.com"),
+        setOf("accounts.spotify.com"),
+        setOf("discord.com", "www.discord.com"),
+        setOf("linkedin.com", "www.linkedin.com"),
+        setOf("gitlab.com"),
+        setOf("bitbucket.org", "id.atlassian.com"),
+        setOf("zoom.us", "www.zoom.us"),
+        setOf("linear.app", "api.linear.app"),
+        setOf("app.asana.com"),
+        setOf("trello.com", "www.trello.com"),
+        setOf("figma.com", "www.figma.com"),
+        setOf("airtable.com", "www.airtable.com"),
+        setOf("app.hubspot.com"),
+        setOf("x.com", "twitter.com", "api.x.com", "api.twitter.com"),
+    )
+    private val browserHosts = setOf(
+        "accounts.google.com", "login.microsoftonline.com", "login.microsoft.com",
+        "login.live.com", "appleid.apple.com", "idmsa.apple.com", "salesforce.com",
+        "okta.com", "auth0.com",
     )
 
-    /** A generic OAuth authorization request, including custom providers; not a callback. */
-    fun isAuthorization(raw: String?): Boolean {
-        val uri = httpsUrl(raw) ?: return false
+    fun requiresSystemBrowser(raw: String?): Boolean {
         if (isGoogle(raw)) return true
-        val fields = names(uri)
-        if (isCallback(raw)) return false
-        val path = uri.path.orEmpty().lowercase(Locale.ROOT).trimEnd('/')
-        val authPath = path.endsWith("/authorize") || path.endsWith("/authorization") ||
-            path.endsWith("/oauth/authorize") || path.endsWith("/oauth2/authorize") ||
-            path.endsWith("/oauth/auth") || path.endsWith("/oauth2/auth") ||
-            path.endsWith("/oauth2/v2.0/authorize")
-        val oauthQuery = "client_id" in fields &&
-            fields.any { it in setOf("redirect_uri", "response_type", "scope", "state", "code_challenge") }
-        return oauthQuery || (authPath && authorizationHosts.any { hostMatches(uri.host, it) })
+        val host = httpsUrl(raw)?.host ?: return false
+        return browserHosts.any { hostMatches(host, it) }
+    }
+
+    private fun groupFor(host: String?): Set<String>? {
+        val h = host?.lowercase(Locale.ROOT) ?: return null
+        return groups.firstOrNull { h in it } ?:
+            groups.firstOrNull { "slack.com" in it && hostMatches(h, "slack.com") }?.plus(h)
+            ?: groups.firstOrNull { "zoom.us" in it && hostMatches(h, "zoom.us") }?.plus(h)
     }
 
     fun isCallback(raw: String?): Boolean {
         val uri = httpsUrl(raw) ?: return false
-        val fields = names(uri)
+        val queryNames = names(uri)
         val path = uri.path.orEmpty().lowercase(Locale.ROOT).trimEnd('/')
-        return ("state" in fields && fields.any { it == "code" || it == "error" }) ||
+        return queryNames.any { it in setOf("code", "access_token", "id_token", "refresh_token", "oauth_token", "aymh_complete") } ||
+            ("state" in queryNames && "error" in queryNames) ||
             path.endsWith("/callback") || path.endsWith("/oauth/complete") ||
             path.endsWith("/oauth2/complete")
+    }
+
+    fun isAuthorization(raw: String?): Boolean {
+        val uri = httpsUrl(raw) ?: return false
+        if (isCallback(raw)) return false
+        val queryNames = names(uri)
+        val path = uri.path.orEmpty().lowercase(Locale.ROOT).trimEnd('/')
+        val authPath = path.endsWith("/authorize") || path.endsWith("/authorization") ||
+            path.endsWith("/oauth/auth") || path.endsWith("/oauth2/auth")
+        val githubInstall = uri.host.equals("github.com", true) &&
+            Regex("^/apps/[a-z0-9-]+/installations/new$").matches(path)
+        val oauthQuery = "client_id" in queryNames &&
+            queryNames.any { it in setOf("redirect_uri", "response_type", "scope", "state", "code_challenge") }
+        val githubLogin = uri.host.equals("github.com", true) && path == "/login" &&
+            fields(uri).any { (name, value) ->
+                name == "return_to" && (value.startsWith("/login/oauth/authorize?") ||
+                    Regex("^/apps/[a-z0-9-]+/installations/new(?:\\?.*)?$").matches(value))
+            }
+        return oauthQuery || githubInstall || githubLogin ||
+            (authPath && (groupFor(uri.host) != null || requiresSystemBrowser(raw))) ||
+            (isGoogle(raw) && path.startsWith("/signin/oauth"))
+    }
+
+    /** Only an initial OAuth navigation is passed to a real browser or scoped popup.
+     * We never capture/replay a completion URL, modify state, share cookies, or read tokens.
+     */
+    fun safeAuthorization(raw: String?, isTrustedRedirect: (String) -> Boolean): Boolean {
+        val uri = httpsUrl(raw) ?: return false
+        if (!isAuthorization(raw) || uri.rawFragment != null || isCallback(raw)) return false
+        val params = fields(uri)
+        if (params.any { it.first in setOf("password", "client_secret", "access_token", "id_token", "refresh_token", "token", "code") }) return false
+        val redirects = params.filter { it.first == "redirect_uri" }.map { it.second }
+        if (redirects.size > 1) return false
+        if (redirects.any { httpsUrl(it) == null || !isTrustedRedirect(it) }) return false
+        // Unknown generic providers must identify an actual trusted callback.
+        return groupFor(uri.host) != null || requiresSystemBrowser(raw) || redirects.size == 1
+    }
+
+    fun popupOrigins(raw: String?, isTrustedRedirect: (String) -> Boolean): Set<String>? {
+        val uri = httpsUrl(raw) ?: return null
+        if (requiresSystemBrowser(raw) || !safeAuthorization(raw, isTrustedRedirect)) return null
+        return groupFor(uri.host)
     }
 
     fun isLoginPage(raw: String?): Boolean {
@@ -74,12 +138,24 @@ internal object ConnectorOAuth {
         return path.split('/').any { it in setOf("login", "signin", "sign-in", "sign_in", "register", "signup") }
     }
 
-    fun externalAuthorization(raw: String?, source: String?, isAllowed: Boolean): Boolean {
-        if (isGoogle(raw)) return true
-        if (!isAuthorization(raw)) return false
-        // Match upstream: approved provider hosts stay in the isolated account profile,
-        // retaining cookies, popup opener and callback. Google is the policy exception above.
-        return !isAllowed
+}
+
+/** An OAuth grant permits only its official authorization service inside
+ * the existing one-time popup. It is never inherited by another popup/account.
+ */
+internal class ConnectorPopupScope {
+    private var origins: Set<String> = emptySet()
+    fun isActive(): Boolean = origins.isNotEmpty()
+    fun clear() { origins = emptySet() }
+    fun allows(raw: String?): Boolean {
+        val uri = ConnectorOAuth.httpsUrl(raw) ?: return false
+        return !ConnectorOAuth.requiresSystemBrowser(raw) && uri.host.lowercase(Locale.ROOT) in origins
+    }
+    fun start(raw: String?, trustedSource: Boolean, isTrustedRedirect: (String) -> Boolean): Boolean {
+        if (!trustedSource || isActive()) return false
+        val next = ConnectorOAuth.popupOrigins(raw, isTrustedRedirect) ?: return false
+        origins = next
+        return true
     }
 }
 
