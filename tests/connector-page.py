@@ -21,6 +21,11 @@ fixtures = [
     ("settings/connectors", "<div contenteditable=true><p>draft</p></div>", True, False),
     ("settings/connectors", "<div contenteditable=true><p><br></p></div>", True, True),
     ("settings/connectors", "<input type=password>", True, False),
+    ("settings/connectors", "<input type=password hidden><input type=email hidden>", True, True),
+    ("settings/connectors", "<input type=password hidden value=draft>", True, False),
+    ("c/abc", "<button>Connect</button><div hidden><input type=email></div>", False, True),
+    ("c/abc", "<button>Connect</button><input type=email hidden value=draft>", False, False),
+    ("c/abc", "<button>Connect</button><input type=email>", True, False),
     ("settings/connectors", "<div role=progressbar></div>", False, False),
     ("settings/connectors", "<div role=progressbar hidden></div>", False, True),
     ("settings/connectors", "<div style='display:none' aria-busy=true></div>", False, True),
@@ -43,7 +48,8 @@ with sync_playwright() as pw:
             page.locator("textarea").focus()
         if 'type=file' in markup:
             page.locator("input").set_input_files({"name": "test.txt", "mimeType": "text/plain", "buffer": b"test"})
-        assert page.evaluate(guard, explicit) is expected, index
+        # Match WebView.evaluateJavascript, including the invocation appended by Kotlin.
+        assert page.evaluate(guard + "(" + str(explicit).lower() + ")") is expected, index
     html = "<h2>Google Drive</h2><button>Connect</button>"
     page.goto("https://muse.ai.invalid/settings/connectors")
     assert page.evaluate(guard, True) is False

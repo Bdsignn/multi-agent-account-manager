@@ -2797,12 +2797,13 @@ class AccountWebActivity : AppCompatActivity() {
             } else if (sourceTrusted && (request.method == "GET" || (museGoogle && request.method == "POST")) &&
                 (museGoogle || ConnectorOAuth.safeAuthorization(raw, redirectCheck)) &&
                 (isPopup || request.hasGesture() || request.isRedirect ||
-                    (museGoogle && trustedPopupSource(sourceMain, spec) && ConnectorOAuth.isMusePage(spec.providerId, sourceMain) &&
+                    (spec.providerId == "muse" && trustedPopupSource(sourceMain, spec) && ConnectorOAuth.isMusePage(spec.providerId, sourceMain) &&
                         popupActivation.consume(false, SystemClock.elapsedRealtime())))) {
-                // The system browser must own authenticated connector initiation and completion.
-                // Initial login (not a connector) can still use its verified authorization URL.
-                // Never load Google in WebView or forward cookies/callbacks.
-                startConnectorBrowser(spec, raw, sourceMain, isPopup)
+                // Only this callback supplies a known HTTP method. A late onPageStarted
+                // notification must never promote a form submission to a GET.
+                val initialGet = request.method == "GET" && !popupAuthScope.isActive() &&
+                    (!isPopup || popupSourceUrl == sourceMain) && trustedPopupSource(sourceMain, spec)
+                startConnectorBrowser(spec, raw, sourceMain, isPopup, initialGet)
             } else {
                 if (isPopup) destroyPopupWebView()
                 showConnectorMessage(connectorText("Otorisasi tidak dapat dibuka. Coba Connect lagi.",
@@ -2838,28 +2839,55 @@ class AccountWebActivity : AppCompatActivity() {
         if (!isFinishing && !isDestroyed) Toast.makeText(this, message, Toast.LENGTH_LONG).show()
     }
 
-    private fun startConnectorBrowser(spec: AndroidAccountSessionSpec, raw: String, source: String?, isPopup: Boolean) {
+    private fun startConnectorBrowser(
+        spec: AndroidAccountSessionSpec, raw: String, source: String?, isPopup: Boolean, initialGet: Boolean = false,
+    ) {
         val main = mainWebView ?: return
-        val museGoogle = ConnectorOAuth.canRestartMuseGoogle(spec.providerId, raw) { trustedConnectorRedirect(it, spec) }
         if (!ownsMainView(main, spec) || !mainInputEnabled || isFinishing || isDestroyed ||
-            connectorReturn.isPending() || source == null || !isTrustedAccountUrl(source, spec) ||
-            !(museGoogle || ConnectorOAuth.safeAuthorization(raw) { trustedConnectorRedirect(it, spec) } ||
-                (isPopup && ConnectorOAuth.isGitHubTokenSettings(raw)))) return
-        // A WebView-generated OAuth request followed by a logged-out Muse page in Chrome
-        // leaves the first-party session unverified there. Browser must start at the first party.
-        // Keep the same workflow for every authenticated web connector that needs a real browser.
-        // Don't race the asynchronous account probe on top-level Google redirects.
-        val browserOwned = museGoogle || mainAuthObserved || (spec.providerId == "muse" && isPopup)
-        val destination = when {
-            museGoogle -> ConnectorOAuth.museBrowserEntry(source)
-            browserOwned -> ConnectorOAuth.browserOwnedPage(spec.entryUrl, source)
-            else -> raw
+            connectorReturn.isPending() || source == null || !isTrustedAccountUrl(source, spec)) return
+        if (spec.providerId == "muse" && !ConnectorOAuth.isGitHubTokenSettings(raw)) {
+            val route = ConnectorOAuth.museAuthorizationRoute(source, raw, initialGet) { trustedConnectorRedirect(it, spec) }
+            when (route) {
+                ConnectorOAuth.AuthorizationRoute.AUTHORIZE -> beginBrowserVisit(source, isPopup, "connector-authorize-start") {
+                    launchConnectorTab(raw, preferChrome = true)
+                }
+                ConnectorOAuth.AuthorizationRoute.OPEN_MUSE -> {
+                    showConnectorMessage(connectorText("Di Muse, pilih akun yang sama lalu buka Settings → Connectors.",
+                        "In Muse, use the same account and open Settings → Connectors.", "在 Muse 使用同一账号并打开设置 → 连接器。"))
+                    beginBrowserVisit(source, isPopup, "muse-browser-restart") {
+                        launchConnectorTab(ConnectorOAuth.museBrowserEntry(source), preferChrome = true)
+                    }
+                }
+                ConnectorOAuth.AuthorizationRoute.BLOCK -> {
+                    if (isPopup) destroyPopupWebView()
+                    showConnectorMessage(connectorText("Otorisasi tidak dapat dibuka. Coba Connect lagi.",
+                        "Could not open authorization. Retry Connect.", "无法打开授权，请重试连接。"))
+                }
+            }
+            return
         }
+        if (spec.providerId == "muse" && isPopup && ConnectorOAuth.isGitHubTokenSettings(raw)) {
+            val path = ConnectorOAuth.httpsUrl(raw)?.rawPath ?: return
+            beginBrowserVisit(source, true, "github-settings-start") {
+                launchConnectorTab("https://github.com$path")
+            }
+            return
+        }
+        if (!(ConnectorOAuth.safeAuthorization(raw) { trustedConnectorRedirect(it, spec) } ||
+                (isPopup && ConnectorOAuth.isGitHubTokenSettings(raw)))) return
+        val browserOwned = mainAuthObserved
+        val destination = if (browserOwned) ConnectorOAuth.browserOwnedPage(spec.entryUrl, source) else raw
         if (destination == null) {
             if (isPopup) destroyPopupWebView()
             showConnectorMessage(connectorText("Halaman resmi tidak dapat dibuka.", "Unable to open the official page.", "无法打开官方网站。"))
             return
         }
+        beginBrowserVisit(source, isPopup, if (browserOwned) "first-party-browser-start" else "provider-login-browser-start") {
+            if (browserOwned) launchConnectorInBrowser(destination) else launchConnectorTab(destination)
+        }
+    }
+
+    private fun beginBrowserVisit(source: String, isPopup: Boolean, event: String, launch: () -> Boolean) {
         connectorReturnTask?.let(uiHandler::removeCallbacks)
         connectorReturnTask = null
         museForeground.clear()
@@ -2873,8 +2901,10 @@ class AccountWebActivity : AppCompatActivity() {
             popupInputEnabled = false
             popupOverlayRoot.visibility = View.GONE
         }
-        android.util.Log.i("MuseConnector", if (browserOwned) "first-party-browser-start" else "provider-login-browser-start")
-        if (!(if (browserOwned) launchConnectorInBrowser(destination, preferChrome = museGoogle) else launchConnectorTab(destination))) {
+        if (launch()) {
+            android.util.Log.i("MuseConnector", event)
+        } else {
+            android.util.Log.i("MuseConnector", "browser-launch-failed")
             connectorReturn.clear()
             if (isPopup) destroyPopupWebView()
             showConnectorMessage(connectorText("Browser tidak dapat dibuka. Coba lagi.",
@@ -2898,24 +2928,17 @@ class AccountWebActivity : AppCompatActivity() {
         }
     }
 
-    private fun launchConnectorTab(raw: String): Boolean {
+    private fun launchConnectorTab(raw: String, preferChrome: Boolean = false): Boolean {
         val target = ConnectorOAuth.httpsUrl(raw) ?: return false
         val uri = Uri.parse(target.toString())
         val pkg = runCatching { CustomTabsClient.getPackageName(this, null) }.getOrNull()
-        if (!pkg.isNullOrBlank()) {
+        for (candidate in ConnectorOAuth.browserCandidates(preferChrome, null, pkg, packageName)) {
             val tab = CustomTabsIntent.Builder().setShowTitle(true)
                 .setShareState(CustomTabsIntent.SHARE_STATE_OFF).setInstantAppsEnabled(false).build()
-            tab.intent.setPackage(pkg)
-            return runCatching { tab.launchUrl(this, uri) }.isSuccess
+            tab.intent.setPackage(candidate)
+            if (runCatching { tab.launchUrl(this, uri) }.isSuccess) return true
         }
-        // Resolve a real HTTPS browser rather than dispatch an unverified app-link.
-        val browser = Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com/"))
-            .addCategory(Intent.CATEGORY_BROWSABLE)
-        val resolved = packageManager.resolveActivity(browser, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
-        if (resolved.isNullOrBlank() || resolved == packageName || resolved == "android") return false
-        return runCatching {
-            startActivity(Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE).setPackage(resolved))
-        }.isSuccess
+        return launchConnectorInBrowser(raw, preferChrome)
     }
 
     private fun reconcileConnectorReturn() {
@@ -3031,7 +3054,8 @@ class AccountWebActivity : AppCompatActivity() {
             val current = main.url
             // Never reload a callback, a different page, a new account, or after a new tap.
             if (current == source && isTrustedAccountUrl(current, spec) && !ConnectorOAuth.isCallback(current)) {
-                refreshTrustedMain(spec, main)
+                if (spec.providerId == "muse") checkMusePage(spec, main, explicit = true)
+                else refreshTrustedMain(spec, main)
             }
         }
         connectorReturnTask = task

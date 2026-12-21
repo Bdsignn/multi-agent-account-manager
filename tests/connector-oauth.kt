@@ -112,6 +112,70 @@ fun main() {
     expect(ConnectorOAuth.isGoogleChooser("https://accounts.google.com/v3/signin/accountchooser"), "Modern chooser")
     expect(!ConnectorOAuth.safeAuthorization(chooser, trusted), "Never relay the chooser as an OAuth URL")
     val barePost = "https://accounts.google.com/o/oauth2/v2/auth"
+    fun route(raw: String, get: Boolean = true, page: String = source) =
+        ConnectorOAuth.museAuthorizationRoute(page, raw, get, trusted)
+    val direct = ConnectorOAuth.AuthorizationRoute.AUTHORIZE
+    val restart = ConnectorOAuth.AuthorizationRoute.OPEN_MUSE
+    val blocked = ConnectorOAuth.AuthorizationRoute.BLOCK
+    for (raw in listOf(g, g.replace("/v2/auth", "/auth"), g.replace("muse.ai", "www.muse.ai"),
+        g + "&include_granted_scopes=true&access_type=offline&prompt=consent%20select_account",
+        g + "&code_challenge=example&code_challenge_method=S256",
+        g.replace("scope=drive", "scope=https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fdrive.file+openid"))) {
+        expect(route(raw) == direct, "Start at Google's authorize endpoint")
+        expect(route(raw, page = "https://muse.ai/c/chat") == direct, "Popup over a Muse chat")
+        expect(route(raw, get = false) == restart, "Never convert POST or unknown method into GET")
+    }
+    for (raw in listOf(chooser, barePost, g.substringBefore("&redirect_uri="), g.replace("&state=test", ""),
+        g.replace("response_type=code", "response_type=token"), g.replace("state=test", "state="),
+        g.replace("/v2/auth", "/v2/auth/"), g.replace("/v2/auth", "/signin/oauth"),
+        g.replace("muse.ai", "l.meta.ai"), g + "&state=second", g + "&%73tate=second",
+        g + "&code_verifier=fake", g + "&continue=fake", g + "&login_hint=example",
+        g + "&authuser=1", g + "&", g + "%3Fextra%3D1", g + "%23fragment")) {
+        expect(route(raw) == restart, "No forwarding of nonportable Google URLs")
+    }
+    for (page in listOf("https://l.meta.ai/", "https://muse.ai/login", "https://muse.ai/auth",
+        "https://muse.ai/?state=example", "https://www.youtube.com/")) {
+        expect(route(g, page = page) != direct, "Google launch requires a verified Muse UI origin")
+    }
+    for (raw in listOf(g.replace("muse.ai", "muse.ai.example.org"), g + "&redirect_uri=$cb",
+        g + "&code=example", g + "#token", g + "&client_secret=example", g + "&access_token=example",
+        g.replace("accounts.google.com", "accounts.google.com.evil.org"), g.replace("https:", "http:"),
+        g.replace(".com/o/", ".com:9443/o/"))) {
+        expect(route(raw) == blocked, "Reject malformed, foreign or completed authorization")
+    }
+    expect(ConnectorOAuth.museAuthorizationRoute(source, g, true) { false } == blocked, "Require active provider policy")
+    expect(ConnectorOAuth.museAuthorizationRoute(source, g.replace("muse.ai", "youtube.com"), true) { true } == restart,
+        "An allowed media origin is not a Muse callback origin")
+    val providers = listOf(
+        "github.com/login/oauth/authorize", "slack.com/oauth/v2/authorize",
+        "api.notion.com/v1/oauth/authorize", "www.dropbox.com/oauth2/authorize",
+        "auth.atlassian.com/authorize", "account.box.com/api/oauth2/authorize",
+        "accounts.spotify.com/authorize", "discord.com/oauth2/authorize",
+        "www.linkedin.com/oauth/v2/authorization", "gitlab.com/oauth/authorize",
+        "bitbucket.org/site/oauth2/authorize", "zoom.us/oauth/authorize",
+        "linear.app/oauth/authorize", "app.asana.com/-/oauth_authorize",
+        "trello.com/1/authorize", "www.figma.com/oauth/authorize",
+        "airtable.com/oauth2/v1/authorize", "app.hubspot.com/oauth/authorize",
+        "x.com/i/oauth2/authorize", "login.microsoftonline.com/common/oauth2/v2.0/authorize",
+        "login.live.com/oauth20_authorize.srf", "appleid.apple.com/auth/authorize",
+        "login.salesforce.com/services/oauth2/authorize", "example.okta.com/oauth2/default/v1/authorize",
+        "example.auth0.com/authorize", "custom-relay.example.org/authorize",
+    )
+    for (endpoint in providers) {
+        val request = "https://$endpoint?client_id=test&response_type=code&state=test&redirect_uri=$cb"
+        expect(route(request) == direct, "Preserve initial request for $endpoint")
+        expect(route(request, get = false) == restart, "Do not replay a POST for $endpoint")
+        expect(route(request + "&code=example") == blocked, "Do not pass back a completion for $endpoint")
+        expect(route(request.replace(cb, "https%3A%2F%2Fexample.org%2Fdone")) == blocked, "Foreign callback for $endpoint")
+        expect(route(request + "&state=duplicate") == restart, "Reject duplicate fields for $endpoint")
+        expect(route(request + "&code_verifier=example") == restart, "Never forward verifier for $endpoint")
+        val allowInPopup = !ConnectorOAuth.requiresSystemBrowser(request) && !endpoint.startsWith("custom-relay.")
+        expect((ConnectorOAuth.popupOrigins(request, trusted) != null) == allowInPopup, "Correct browser selection for $endpoint")
+    }
+    expect(route("https://github.com/login/oauth/authorize?state=example&client_id=test&redirect_uri=$cb") == direct,
+        "Provider default authorization code flow")
+    expect(route("https://custom-relay.example.org/authorize?state=example&client_id=test&redirect_uri=$cb") == restart,
+        "Custom relay must identify the code flow")
     for (raw in listOf(g, chooser, barePost, "https://accounts.google.com/o/oauth2/auth")) {
         expect(ConnectorOAuth.canRestartMuseGoogle("muse", raw, trusted), "Can restart at first-party Muse")
         expect(!ConnectorOAuth.canRestartMuseGoogle("custom", raw, trusted), "Never open Muse for a different provider")

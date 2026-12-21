@@ -206,6 +206,55 @@ internal object ConnectorOAuth {
                 uri.rawPath in setOf("/o/oauth2/auth", "/o/oauth2/v2/auth"))
     }
 
+    enum class AuthorizationRoute { AUTHORIZE, OPEN_MUSE, BLOCK }
+
+    private val authorizationFields = setOf(
+        "client_id", "response_type", "state", "scope", "redirect_uri", "access_type",
+        "prompt", "include_granted_scopes", "code_challenge", "code_challenge_method",
+        "nonce", "hl", "enable_granular_consent", "approval_prompt", "response_mode",
+        "audience", "resource", "user_scope", "owner", "duration", "token_access_type",
+    )
+
+    // A normal browser navigation to the initial authorization endpoint is different
+    // from forwarding an intermediate account chooser or replaying a callback.
+    // Keep the original URI intact, including the provider's state and consent options.
+    fun museAuthorizationRoute(
+        source: String?, raw: String, initialGet: Boolean, isTrustedRedirect: (String) -> Boolean,
+    ): AuthorizationRoute {
+        val uri = httpsUrl(raw) ?: return AuthorizationRoute.BLOCK
+        val google = isGoogle(raw)
+        if (!google && uri.host.contains("accounts.google.com", ignoreCase = true)) return AuthorizationRoute.BLOCK
+        val recognized = if (google) canRestartMuseGoogle("muse", raw, isTrustedRedirect)
+            else safeAuthorization(raw, isTrustedRedirect)
+        if (!recognized) return AuthorizationRoute.BLOCK
+        if (!initialGet || !isMusePage("muse", source)) return AuthorizationRoute.OPEN_MUSE
+        val endpoint = if (google) {
+            uri.host.equals("accounts.google.com", true) &&
+                uri.rawPath in setOf("/o/oauth2/auth", "/o/oauth2/v2/auth")
+        } else {
+            // Non-Google providers and custom OAuth relays must use an initial
+            // authorization endpoint with an explicit Muse callback below.
+            uri.rawPath.substringAfterLast('/') in setOf("authorize", "authorization", "oauth_authorize") ||
+                (uri.host.equals("login.live.com", true) && uri.rawPath == "/oauth20_authorize.srf")
+        }
+        if (!endpoint || uri.rawQuery == null || uri.rawFragment != null) return AuthorizationRoute.OPEN_MUSE
+        val pairs = fields(uri)
+        val params = pairs.toMap()
+        val rawFields = uri.rawQuery.split('&')
+        val defaultCode = groupFor(uri.host) != null && "response_type" !in params
+        if (pairs.size != params.size || pairs.size != rawFields.size ||
+            rawFields.any { it.substringBefore('=') !in authorizationFields } ||
+            (!defaultCode && params["response_type"] != "code") ||
+            (google && params["scope"].isNullOrBlank()) ||
+            listOf("client_id", "state", "redirect_uri").any { params[it].isNullOrBlank() }
+        ) return AuthorizationRoute.OPEN_MUSE
+        val callback = httpsUrl(params["redirect_uri"]) ?: return AuthorizationRoute.BLOCK
+        // Use the provider's declared callback origins, never its broader media allowlist.
+        if (callback.host.lowercase(Locale.ROOT) !in setOf("muse.ai", "www.muse.ai") ||
+            callback.rawQuery != null || callback.rawFragment != null) return AuthorizationRoute.OPEN_MUSE
+        return AuthorizationRoute.AUTHORIZE
+    }
+
     fun museBrowserEntry(source: String?): String {
         // Only a known static settings path is portable between browser profiles.
         // In particular, never send a conversation/agent ID to a different profile.
@@ -268,15 +317,16 @@ internal class ConnectorReturnState {
  * It never blocks input or grants permission to display a connected status. */
 internal class MuseForegroundCheck {
     companion object {
-        // Returns a boolean only. Do not inspect Google, read account names, parse
-        // connection status, simulate user input or interact with the Connect button.
+        // Returns a boolean only. Do not inspect Google, read account data,
+        // simulate user input or interact with the Connect button.
         const val PAGE_GUARD = """
             (function(explicit) {
               try {
                 if (window !== window.top || !['https://muse.ai','https://www.muse.ai'].includes(location.origin) ||
                     document.readyState !== 'complete' || document.visibilityState !== 'visible' || !navigator.onLine) return false;
                 const visible = el => el.getClientRects().length && getComputedStyle(el).visibility === 'visible';
-                if (document.querySelector('input[type="password"], input[type="email"], [data-streaming="true"]') ||
+                if (Array.from(document.querySelectorAll('input[type="password"], input[type="email"]')).some(el => visible(el) || el.value.length) ||
+                    document.querySelector('[data-streaming="true"]') ||
                     Array.from(document.querySelectorAll('[aria-busy="true"], [role="progressbar"]')).some(visible)) return false;
                 if (Array.from(document.querySelectorAll('audio,video')).some(m => !m.paused)) return false;
                 for (const field of document.querySelectorAll('textarea,input:not([type]),input[type="text"],input[type="search"],input[type="file"],[contenteditable]:not([contenteditable="false"])')) {

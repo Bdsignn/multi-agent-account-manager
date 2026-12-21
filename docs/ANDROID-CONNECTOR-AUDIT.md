@@ -185,3 +185,54 @@ Use a disposable, non-sensitive test file to check actual Drive access. Do not
 revoke a working grant to test the update. If a fresh check still differs from
 Chrome, the next diagnostic is the actual service response for that client context.
 Do not treat a completed browser visit as authorization.
+
+## v0.9.12 — preserve the connector request
+
+The 0.9.10 handler substituted a first-party page when Muse opened a popup or
+the asynchronous login probe had completed. In 0.9.11 every recognized Google
+request took that path. A valid request could therefore go to a home or login
+page without reaching the consent service. This affects more than Google.
+
+* Keep providers supported in the existing scoped popup with the original
+  opener, callback and isolated account. Keep manual GitHub settings separate.
+* For browser-based flows, a verified Muse document may open the initial
+  HTTPS authorization GET in a regular Custom Tab. Prefer Chrome, then another
+  installed browser. Preserve the original request, including the requested
+  scopes and state. Require an explicit Muse callback matching the provider's
+  declared callback origins as well as the account policy. Media origins
+  allowed for page rendering cannot serve as external authorization callbacks.
+* Check the endpoint and supported parameters before handing off. Reject
+  foreign callbacks and completed transactions. A nonportable request such
+  as a POST or intermediate Google chooser can restart at the official site.
+  Never convert a form to GET, relay an authorization result, copy a session
+  or set a local success flag. The official provider handles authorization.
+* Keep the popup until the browser returns. Refresh only the current owned
+  profile, protecting unsent forms even on the delayed popup close path.
+  Empty hidden sign-in inputs no longer block the refresh.
+
+### Verification
+
+The commands above passed 471 Kotlin assertions, 11 Node tests, 31 Chromium
+page cases and 15 two-context simulations. The JVM suite covers Google plus 26
+other example endpoints. These are routing fixtures, not live integrations.
+The browser simulations check a read of random fixture data before authorization,
+before refresh and after refresh. The read is denied for a mismatched account
+or agent, a revoked or declined grant and browser-only or opener-bound grants
+that did not transfer. All requests are served by local test doubles.
+
+A separate local comparison compiled the activity routing methods from each
+version with stub Android services. It exercised Google, Microsoft and a
+custom relay in the main frame and popup before and after the login probe.
+The initial URI reached the browser unchanged in 3/12 cases on 0.9.10,
+2/12 on 0.9.11 and 12/12 on 0.9.12. This measures navigation only.
+
+### Real acceptance criterion
+
+In the same Muse account and agent, complete consent and request a harmless
+read of an authorized test resource, such as a file containing a unique value
+that was never supplied in chat. A changed label or returning to the app is
+insufficient. No physical phone or production grant was available for this
+build. A provider that requires a shared browser session or a callback to the
+original window can still require the entire flow inside the same browser.
+Unsupported callback origins and custom connector forms require provider-specific
+validation. A client-side refresh cannot grant access.
