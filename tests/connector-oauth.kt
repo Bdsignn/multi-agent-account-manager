@@ -107,6 +107,62 @@ fun main() {
     expect(!ConnectorOAuth.isGitHubTokenSettings("https://github.com/settings/tokens/new#code=fake"), "Reject token fragment")
     expect(!ConnectorOAuth.isGitHubTokenSettings("https://github.com/settings/profile"), "No unrelated settings scope")
     val pending = ConnectorReturnState()
+    val chooser = "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fmuse.ai"
+    expect(ConnectorOAuth.isGoogleChooser(chooser), "Chooser is a browser step, not an authorization callback")
+    expect(ConnectorOAuth.isGoogleChooser("https://accounts.google.com/v3/signin/accountchooser"), "Modern chooser")
+    expect(!ConnectorOAuth.safeAuthorization(chooser, trusted), "Never relay the chooser as an OAuth URL")
+    val barePost = "https://accounts.google.com/o/oauth2/v2/auth"
+    for (raw in listOf(g, chooser, barePost, "https://accounts.google.com/o/oauth2/auth")) {
+        expect(ConnectorOAuth.canRestartMuseGoogle("muse", raw, trusted), "Can restart at first-party Muse")
+        expect(!ConnectorOAuth.canRestartMuseGoogle("custom", raw, trusted), "Never open Muse for a different provider")
+    }
+    for (raw in listOf(barePost.replace(".com/", ".com.evil.org/"), barePost + "#fragment",
+        "https://accounts.google.com/login", g.replace(cb, "https%3A%2F%2Fother.example%2Fcallback"),
+        g + "&code=example", chooser + "&code=example", source, "https://github.com/login/oauth/authorize")) {
+        expect(!ConnectorOAuth.canRestartMuseGoogle("muse", raw, trusted), "Reject unrelated navigation or completion")
+    }
+    for (bad in listOf(
+        chooser.replace(".com/", ".com.evil.org/"), chooser.replace("https:", "http:"),
+        chooser.replace(".com/", ".com:8443/"), chooser + "&code=example", chooser + "#fragment",
+        "https://accounts.google.com/AccountChooser/redirect", "https://muse.ai/accountchooser",
+    )) expect(!ConnectorOAuth.isGoogleChooser(bad), "Reject lookalike or callback")
+    val chrome = "com.android.chrome"
+    val own = "id.airdropnexgen.multimuse"
+    expect(ConnectorOAuth.browserCandidates(true, "default", "tabs", own) == listOf(chrome, "default", "tabs"), "Prefer Chrome for Muse Google; fallback on failure")
+    expect(ConnectorOAuth.browserCandidates(true, chrome, chrome, own) == listOf(chrome), "No duplicate launches")
+    expect(ConnectorOAuth.browserCandidates(false, "default", "tabs", own) == listOf("default", "tabs"), "No forced Chrome for other providers")
+    expect(ConnectorOAuth.browserCandidates(false, own, "android", own).isEmpty(), "No self/chooser dispatch")
+    expect(ConnectorOAuth.browserCandidates(true, null, null, own) == listOf(chrome), "Explicit launch without a default")
+    expect(ConnectorOAuth.museBrowserEntry(source) == source, "Static connector settings route")
+    expect(ConnectorOAuth.museBrowserEntry(source + "?lang=id") == source, "Never export query parameters")
+    for (u in listOf("https://muse.ai/c/private-id", source + "?state=fake", source + "#access_token=fake", g,
+        "https://muse.ai/login", "https://example.org/settings", "https://muse.ai/oauth/authorize")) {
+        expect(ConnectorOAuth.museBrowserEntry(u) == entry, "No conversation or OAuth data exported")
+    }
+    val foreground = MuseForegroundCheck()
+    expect(!foreground.take(1, source), "Ordinary focus event should not reload")
+    foreground.arm(1, "muse", source)
+    expect(foreground.take(1, source), "Direct Chrome round trip with no app launch ticket")
+    expect(!foreground.take(1, source), "Resume + focus only revalidates once")
+    foreground.arm(1, "muse", source)
+    expect(!foreground.take(2, source), "Never refresh another profile with the same URL")
+    foreground.arm(2, "muse", source)
+    expect(!foreground.take(2, entry), "Navigation cancels the foreground check")
+    foreground.arm(2, "muse", source)
+    foreground.clear()
+    expect(!foreground.take(2, source), "Release clears the pending check")
+    foreground.arm(2, "custom", source)
+    expect(!foreground.take(2, source), "No global behavior change for custom sites")
+    for (url in listOf(g, "https://muse.ai.evil.com/", "http://muse.ai/", "https://muse.ai:444/",
+        "https://muse.ai/auth/start", "https://muse.ai/settings/oauth2/", "https://muse.ai/signin",
+        "https://muse.ai/connectors/callback", "https://meta.ai/", source + "?state=fake", source + "#code=fake")) {
+        foreground.arm(2, "muse", url)
+        expect(!foreground.take(2, url), "Never auto-refresh a login, unauthorized origin or callback")
+    }
+    for (url in listOf(entry, "https://www.muse.ai/settings", "https://muse.ai/c/123", entry + "#/settings/connectors")) {
+        foreground.arm(3, "muse", url)
+        expect(foreground.take(3, url), "Permit a scoped UI check on a Muse page")
+    }
     pending.begin(1, source, 100)
     expect(pending.consume(1, 101) == null, "No refresh before leaving app")
     expect(pending.isPending(), "Still waiting for real browser visit")

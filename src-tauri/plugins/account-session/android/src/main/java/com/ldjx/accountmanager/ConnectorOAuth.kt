@@ -171,6 +171,52 @@ internal object ConnectorOAuth {
         return path.split('/').any { it in setOf("login", "signin", "sign-in", "sign_in", "register", "signup") }
     }
 
+    // The built-in Muse account also allows Meta/CDN hosts. Only its own UI can
+    // request an automatic refresh. Never refresh an OAuth transaction or login.
+    fun isMusePage(providerId: String, raw: String?): Boolean {
+        if (providerId != "muse") return false
+        val uri = httpsUrl(raw) ?: return false
+        if (uri.host.lowercase(Locale.ROOT) !in setOf("muse.ai", "www.muse.ai")) return false
+        if (isLoginPage(raw) || isAuthorization(raw) || hasAuthorizationParameters(raw)) return false
+        if (uri.path.orEmpty().lowercase(Locale.ROOT).split('/').any {
+                it in setOf("auth", "oauth", "oauth2", "authorize", "callback", "logout", "sso")
+            }) return false
+        val fragment = uri.fragment.orEmpty()
+        return fragment.isEmpty() || Regex("^/?[a-zA-Z0-9_/-]+$").matches(fragment)
+    }
+
+    // A Google account chooser is not itself an OAuth authorize URL. Its opaque
+    // continue= parameters must stay in their original browser. Open only Muse.
+    fun isGoogleChooser(raw: String?): Boolean {
+        val uri = httpsUrl(raw) ?: return false
+        if (!uri.host.equals("accounts.google.com", true) || uri.rawFragment != null || isCallback(raw)) return false
+        return uri.path.orEmpty().lowercase(Locale.ROOT).trimEnd('/') in setOf(
+            "/accountchooser", "/signin/chooser", "/signin/accountchooser",
+            "/v2/accountchooser", "/v3/signin/accountchooser",
+        )
+    }
+
+    // A POST may contain all OAuth fields in the body. It cannot be forwarded.
+    // Recognize only the bare Google endpoint to restart on the Muse website.
+    fun canRestartMuseGoogle(providerId: String, raw: String?, isTrustedRedirect: (String) -> Boolean): Boolean {
+        if (providerId != "muse" || !isGoogle(raw)) return false
+        val uri = httpsUrl(raw) ?: return false
+        return safeAuthorization(raw, isTrustedRedirect) || isGoogleChooser(raw) ||
+            (uri.host.equals("accounts.google.com", true) && uri.rawFragment == null && uri.rawQuery == null &&
+                uri.rawPath in setOf("/o/oauth2/auth", "/o/oauth2/v2/auth"))
+    }
+
+    fun museBrowserEntry(source: String?): String {
+        // Only a known static settings path is portable between browser profiles.
+        // In particular, never send a conversation/agent ID to a different profile.
+        val path = httpsUrl(source)?.path?.trimEnd('/')
+        return if (isMusePage("muse", source) && path in setOf("/settings", "/settings/connectors", "/connectors"))
+            "https://muse.ai$path" else "https://muse.ai/"
+    }
+
+    fun browserCandidates(preferChrome: Boolean, defaultBrowser: String?, customTabs: String?, own: String): List<String> =
+        listOfNotNull("com.android.chrome".takeIf { preferChrome }, defaultBrowser, customTabs)
+            .filter { it.isNotBlank() && it != own && it != "android" }.distinct()
 }
 
 /** An OAuth grant permits only its official authorization service inside
@@ -214,6 +260,54 @@ internal class ConnectorReturnState {
         if (!visit.paused) return null
         clear()
         return visit.source
+    }
+}
+
+/** A visit to Chrome started outside the app has no Android launch result. Record
+ * just one opportunity to revalidate a visible connector, scoped to the same page.
+ * It never blocks input or grants permission to display a connected status. */
+internal class MuseForegroundCheck {
+    companion object {
+        // Returns a boolean only. Do not inspect Google, read account names, parse
+        // connection status, simulate user input or interact with the Connect button.
+        const val PAGE_GUARD = """
+            (function(explicit) {
+              try {
+                if (window !== window.top || !['https://muse.ai','https://www.muse.ai'].includes(location.origin) ||
+                    document.readyState !== 'complete' || document.visibilityState !== 'visible' || !navigator.onLine) return false;
+                const visible = el => el.getClientRects().length && getComputedStyle(el).visibility === 'visible';
+                if (document.querySelector('input[type="password"], input[type="email"], [data-streaming="true"]') ||
+                    Array.from(document.querySelectorAll('[aria-busy="true"], [role="progressbar"]')).some(visible)) return false;
+                if (Array.from(document.querySelectorAll('audio,video')).some(m => !m.paused)) return false;
+                for (const field of document.querySelectorAll('textarea,input:not([type]),input[type="text"],input[type="search"],input[type="file"],[contenteditable]:not([contenteditable="false"])')) {
+                  if (field.matches('input[type="file"]') && field.files.length ||
+                      field.isContentEditable && (field.textContent.trim().length || field.querySelector('img,video,audio')) ||
+                      !field.isContentEditable && field.value && field.value.length) return false;
+                }
+                if (explicit || /(?:^|\/)(connectors?|integrations?)(?:\/|$)/i.test(location.pathname + '/' + location.hash.slice(1))) return true;
+                // Settings may be a modal over the chat rather than a new URL.
+                for (const el of document.querySelectorAll('button,[role="button"],[role="tab"],h1,h2,h3,[role="heading"]')) {
+                  const label = (el.getAttribute('aria-label') || el.textContent || '').trim();
+                  if (/^(connect(ors?|ed)?|disconnect|google drive|hubungkan|terhubung|konektor|连接|连接器|已连接)$/i.test(label) && visible(el)) return true;
+                }
+                return false;
+              } catch (_) { return false; }
+            })
+        """
+    }
+
+    private var pending: Pair<Long, String>? = null
+
+    fun arm(generation: Long, providerId: String, page: String?) {
+        pending = if (page != null && ConnectorOAuth.isMusePage(providerId, page)) generation to page else null
+    }
+
+    fun clear() { pending = null }
+
+    fun take(generation: Long, page: String?): Boolean {
+        val previous = pending ?: return false
+        clear()
+        return previous.first == generation && previous.second == page
     }
 }
 

@@ -119,3 +119,69 @@ No production OAuth credentials, session exports, or private callback APIs are
 needed or requested. The Google policy and true browser isolation are documented at
 https://developers.google.com/identity/protocols/oauth2/policies and
 https://developer.chrome.com/docs/android/custom-tabs.
+
+## v0.9.11 — Google Drive in an external browser on Android
+
+The Google account chooser, consent, and the final Muse connector status are three
+separate events. Multi Muse can observe the lifecycle of its own WebView. Only Muse
+can confirm that a particular account and agent can use a connector.
+
+### Findings
+
+1. In 0.9.10, a top-level Google navigation could reach a Custom Tab before the
+   asynchronous identity check finished. The destination depended on timing and
+   whether the site used a popup. The phone browser could return to signed-out Muse.
+2. Opening Chrome independently did not create a pending visit. Returning to the
+   same WebView or restoring a parked page could leave the old connector UI intact.
+3. Some Google chooser URLs lack standard authorization parameters. Android also
+   skips shouldOverrideUrlLoading for POST. Both paths could end with a failed
+   navigation. See [Android WebViewClient](https://developer.android.com/reference/android/webkit/WebViewClient).
+4. Immediate restoration of normal caching in onPageFinished did not cover
+   requests made by the site just after the load event. A fresh page is still
+   subject to the website's own storage, service workers and server responses.
+
+### Changes
+
+For a recognized Muse Google connection, open a clean first-party page in regular
+Chrome when available, with a fallback to the default browser. Only carry a static
+settings path if already in use. Strip query strings, fragments and conversation
+paths. A guarded recovery for a recent tap or a bound popup never replays a POST.
+The browser must finish the official Muse connection in its own signed-in session.
+If it opens the home page, use Settings → Connectors → Google Drive in Chrome.
+Do not forward form data, account identifiers, WebView credentials or callbacks.
+There is no new app dialog, button, permission to enumerate accounts, or success flag.
+
+On return, require the same live account generation, page, focus and ownership.
+An independent browser visit or restored page can trigger a check of a visible
+connector. A boolean-only page check protects unsent text, active files, login
+forms, streaming and media. Allow one delayed guard check for a late visible
+frame. New taps, navigation, pause or a different profile invalidate the check.
+Use LOAD_NO_CACHE temporarily on a fresh Muse page or refresh. Restore the normal
+cache mode 3.5 seconds after Muse page completion with a 15-second initial fallback.
+The existing manual Refresh remains available. A separate one-line upstream change
+uses the platform HTTP client builder in welfare.rs (ldjx7 version 0.9.7).
+
+### Reproduction and limits
+
+Run the Kotlin and Node commands above. With Python Playwright and Chromium installed,
+the following offline browser tests use the actual page guard. CHROMIUM_PATH can name
+an existing Chromium executable.
+
+```sh
+python3 tests/connector-page.py
+python3 tests/connector-roundtrip.py
+```
+
+235 Kotlin checks, 11 Node tests, 26 page cases and 11 isolated two-context
+simulations passed. The simulations include signed-out return, selection only,
+decline, failed grant, approved app and independent visits, revocation, account and
+agent mismatches, and a grant visible only in the browser. They model the server
+and lifecycle. They cannot establish the actual scope of a Muse grant. No live
+Google consent or physical Android phone was used.
+
+On a phone, confirm Chrome's current status first. Return to the same signed-in
+account and agent in Multi Muse and verify Settings → Connectors in a fresh view.
+Use a disposable, non-sensitive test file to check actual Drive access. Do not
+revoke a working grant to test the update. If a fresh check still differs from
+Chrome, the next diagnostic is the actual service response for that client context.
+Do not treat a completed browser visit as authorization.
