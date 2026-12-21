@@ -1,0 +1,13 @@
+{
+  "version": "0.9.11",
+  "notes": "Perbaikan alur Google Drive dan pemeriksaan ulang status saat kembali dari Chrome. Verifikasi pada HP fisik masih diperlukan.",
+  "release_page_url": "https://github.com/Bdsignn/multi-agent-account-manager/releases/tag/android-v0.9.11",
+  "platforms": {
+    "android": {
+      "url": "https://github.com/Bdsignn/multi-agent-account-manager/releases/download/android-v0.9.11/Multi-Muse-0.9.11-Android-arm64.apk",
+      "sha256": "a4509d8140dd4d8232f65df965edb747b02a74de2469a03a825077a246902224",
+      "filename": "Multi-Muse-0.9.11-Android-arm64.apk",
+      "size": 22699175
+    }
+  }
+}
