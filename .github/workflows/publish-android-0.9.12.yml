@@ -1,0 +1,51 @@
+name: Publish Multi Muse Android 0.9.12
+on:
+  push:
+    branches: [android-downloads-0.9.12]
+    paths: [.github/workflows/publish-android-0.9.12.yml]
+permissions: {}
+jobs:
+  publish:
+    if: github.repository == 'Bdsignn/multi-agent-account-manager' && github.ref == 'refs/heads/android-downloads-0.9.12'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout verified release parts
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Assemble and verify exact signed APK
+        shell: bash
+        run: |
+          cat android-release/Multi-Muse-0.9.12-Android-arm64.apk.part-* > 'Multi-Muse-0.9.12-Android-arm64.apk'
+          echo '2dafd2ac19e934e70c20b906f6c2eb4ece0c293a0415d232f3d97e661f54624d  Multi-Muse-0.9.12-Android-arm64.apk' | sha256sum -c -
+          sha256sum -c android-release/SHA256SUMS.txt
+      - name: Publish the Android test release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          gh release create 'android-v0.9.12' 'Multi-Muse-0.9.12-Android-arm64.apk' android-release/SHA256SUMS.txt android-release/latest.json \
+            --repo 'Bdsignn/multi-agent-account-manager' --target '6e385ec8616eeca8cdfa8223f4db5dde83b9ad81' --prerelease \
+            --title 'Multi Muse 0.9.12 — Connector dan relay OAuth di Android' \
+            --notes-file android-release/notes.md
+      - name: Verify the published assets and the direct APK download
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release view 'android-v0.9.12' --repo 'Bdsignn/multi-agent-account-manager' --json url,targetCommitish,isDraft,isPrerelease,assets > info.json
+          jq -e '.targetCommitish == "6e385ec8616eeca8cdfa8223f4db5dde83b9ad81" and .isDraft == false and .isPrerelease == true and (.assets|length)==3' info.json
+          jq -r '.url, (.assets[] | .url)' info.json
+          mkdir -p check
+          gh release download 'android-v0.9.12' --repo 'Bdsignn/multi-agent-account-manager' --dir check
+          cmp android-release/SHA256SUMS.txt check/SHA256SUMS.txt
+          cmp android-release/latest.json check/latest.json
+          ( cd check && sha256sum -c SHA256SUMS.txt )
+          jq -e '.platforms.android.size == 22703271 and .platforms.android.sha256 == "2dafd2ac19e934e70c20b906f6c2eb4ece0c293a0415d232f3d97e661f54624d"' check/latest.json
+          curl --fail --silent --show-error --location --retry 4 --retry-all-errors --max-time 120 'https://github.com/Bdsignn/multi-agent-account-manager/releases/download/android-v0.9.12/Multi-Muse-0.9.12-Android-arm64.apk' --output direct.apk
+          cmp direct.apk 'Multi-Muse-0.9.12-Android-arm64.apk'
+          sha256sum direct.apk

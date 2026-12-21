@@ -1,0 +1,13 @@
+{
+  "version": "0.9.12",
+  "notes": "Mempertahankan permintaan otorisasi awal Google, Microsoft, dan relay OAuth yang sesuai. Akses produksi di HP belum terverifikasi.",
+  "release_page_url": "https://github.com/Bdsignn/multi-agent-account-manager/releases/tag/android-v0.9.12",
+  "platforms": {
+    "android": {
+      "url": "https://github.com/Bdsignn/multi-agent-account-manager/releases/download/android-v0.9.12/Multi-Muse-0.9.12-Android-arm64.apk",
+      "sha256": "2dafd2ac19e934e70c20b906f6c2eb4ece0c293a0415d232f3d97e661f54624d",
+      "filename": "Multi-Muse-0.9.12-Android-arm64.apk",
+      "size": 22703271
+    }
+  }
+}
